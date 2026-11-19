@@ -39,6 +39,7 @@ atualizado: 2026-11-19
 
 ## Done
 
+- [x] 2026-11-19 CLAUDE.md now documents dispatch, the agents monitor, handoff (H), per-turn completion review, the UI layout split and `pt.json` translation.
 - [x] 2026-11-19 Dispatch workers on the default Claude account now start without `CLAUDE_CONFIG_DIR`, like handoff successors (shared `runtime.account_variable`).
 - [x] 2026-11-19 Ran H live with Claude and Codex in disposable sandboxes (`~/Projects/lu-handoff-sandbox*`): every stage passed, and Claude /init detection waits for the reply end. Fixed default Claude account launch without `CLAUDE_CONFIG_DIR`, the successor transcript race, and the wrapped `/status` UUID in narrow panes.
 - [x] 2026-11-19 Dispatch request prompt now gives ready-to-run commands, valid model/effort values per CLI (weakest for execution, strongest for planning), a brief checklist and a Herdr/Left Undone command reference.
@@ -48,4 +49,3 @@ atualizado: 2026-11-19
 - [x] 2026-11-19 Picker shows only the current Herdr workspace in two-line blocks; from Herdr the panel opens in the picker pane and offers selective import of repo tasks; the skill uses `open --current`. Verified live.
 - [x] 2026-11-19 Opening a panel whose old copy sits in another tab now closes it and reopens beside the conversation. Verified live and with a regression test.
 - [x] 2026-11-18 Added a dedicated handoff confirmation screen and switched successor launch to a new Herdr tab. Verified the screen and disposable tab creation.
-- [x] 2026-11-16 Added project panels with highlighted titles, separate groups for the agent and the user, history, and unobtrusive dates.
