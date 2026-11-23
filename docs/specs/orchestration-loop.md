@@ -60,3 +60,60 @@ Herdr transport, no automatic resend).
 
 - Tickets share one worktree, so tickets that edit the same file run in sequence.
 - Workers start in the Main's cwd: the orchestrator conversation must run inside this worktree.
+
+## Tickets
+
+Tracker: Left Undone (`.left-undone/tasks.md`, imported in the orchestrator's panel). Skills come from the
+project-scoped plugin `mattpocock-skills` (invoke as `mattpocock-skills:<name>` if the bare name is not found).
+Do not run `setup-matt-pocock-skills`: the tracker is this list and specs live in `docs/specs/`.
+Every worker works in this worktree, commits to `feat/handoff-v2`, never pushes, and never touches the
+engine (see Out of Scope). Run the full suite before reporting done.
+
+### T1: Glossary, first ADR and framework revision
+
+**Blocked by:** None (can start immediately).
+
+- [ ] `GLOSSARY.md` defines Main, orchestrator, worker, ticket, dispatch, binding, panel, handoff (H), verdict, following `domain-modeling` (no implementation details).
+- [ ] `docs/adr/0001-adopt-matt-pocock-skills.md` records the decision and its trade-off.
+- [ ] `docs/agent-orchestration-framework.md` marks which sections are replaced by which skill and which stay (back brief, change order, blocker, orchestrator handoff, verify-before-send).
+
+### T2: Dispatch request to the Main
+
+**Blocked by:** T1.
+
+- [ ] The request tells the Main to run `grilling` first when the selected tasks are vague, asking in numbered rounds with a recommended answer.
+- [ ] The brief format is the ticket: what to build, blocked by, acceptance criteria, do-not-touch, seams for `tdd`; sized to one fresh context.
+- [ ] Each skill reference has a one-line fallback for when the skill is not installed.
+- [ ] Tests in `tests/test_dispatch.py` assert the sections and skill names.
+
+### T3: Worker prompt
+
+**Blocked by:** T2 (same file).
+
+- [ ] Back brief before any change: the worker restates the ticket in its own words and lists the files it will touch.
+- [ ] Uses `tdd` at the seams named in the brief.
+- [ ] `--outcome done` text: summary, before/after evidence, merge danger (door, blast radius), following the `pr` sections.
+- [ ] `--outcome blocked` text: situation, background, assessment, recommendation.
+- [ ] Tests assert these sections.
+
+### T4: Main's verdict
+
+**Blocked by:** T3 (same file).
+
+- [ ] The verdict request asks for a two-axis review (`code-review`: standards, spec) of the worker's commits, with evidence quoted per acceptance criterion, then Done or Not done.
+- [ ] Tests assert the request text.
+
+### T5: Handoff prompts (H)
+
+**Blocked by:** T1.
+
+- [ ] The handoff request follows the `handoff` skill: point to the spec, tickets, commits and diffs instead of restating them, name the skills the successor should use, redact secrets.
+- [ ] The restore request tells the successor to read those pointers first.
+- [ ] Tests in `tests/test_renewal.py` assert the text; the journal and states stay unchanged.
+
+### T6: README, TODO and retro
+
+**Blocked by:** T2, T3, T4, T5.
+
+- [ ] README gets a short section pointing to the framework, the spec and the skills.
+- [ ] `retro` on this run produces the list of phase-2 engine changes, written to `TODO.md` under Next.
