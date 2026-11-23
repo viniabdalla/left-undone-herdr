@@ -4,10 +4,37 @@
 > Two orchestration modes (single dispatch, team), the message formats between roles, and the handoff models for workers and orchestrators.
 > Every structure comes from a real-world practice (origin in parentheses). Anything without a direct source is marked **(adaptation)**.
 > Section 10 has the prompt to install it in a separate worktree of Left Undone for testing.
+> Skills map and the decision to adopt Matt Pocock's skills: see section 0 and ADR 0001. Spec: docs/specs/orchestration-loop.md.
 
 <!-- Saved verbatim-in-substance from the copy Vini pasted into the Claude session on 2026-11-22 (original: Windows Downloads/agent-orchestration-framework (1).md). -->
 
 ---
+
+## 0. Skills map
+
+Decision: [ADR 0001](adr/0001-adopt-matt-pocock-skills.md). Spec: [orchestration-loop](specs/orchestration-loop.md). Terms: [GLOSSARY.md](../GLOSSARY.md).
+Matt Pocock's skills (`mattpocock-skills` plugin) replace or complete parts of this framework. Each section below carries a status line.
+
+| Framework section | Status | Skill / what stays |
+|---|---|---|
+| Header / intro | Kept | Note pointing to ADR 0001 and the spec |
+| 1. Principles | Kept | Verify-before-send kept; "size tickets to one context" applied through `mattpocock-skills:to-tickets` |
+| 2. Roles | Kept | Link to `GLOSSARY.md`; Reviewer uses `mattpocock-skills:code-review` |
+| 3. Mode A — Single dispatch | Partly | Flow kept; `mattpocock-skills:grilling`, `mattpocock-skills:to-tickets`, `mattpocock-skills:tdd`, `mattpocock-skills:code-review` |
+| 4. Mode B — Team | Partly | `mattpocock-skills:to-spec`, `mattpocock-skills:to-tickets`, `mattpocock-skills:grilling`, `mattpocock-skills:code-review`, `mattpocock-skills:retro`; kept: worktree isolation, stalled workers |
+| 5.1 TICKET SPEC | Partly | `mattpocock-skills:to-tickets` content; kept: Intent, Do-NOT-touch, Admin & logistics, Command & signal |
+| 5.2 BACK BRIEF | Kept | — |
+| 5.3 CHANGE ORDER | Kept | — |
+| 5.4 BLOCKER (SBAR) | Kept | — |
+| 5.5 DONE REPORT | Replaced | `mattpocock-skills:pr`; kept: evidence per acceptance criterion |
+| 5.6 DECISION | Replaced | `mattpocock-skills:grilling`; kept: the one-letter test |
+| 5.7 REVIEW | Partly | `mattpocock-skills:code-review`; kept: Done / Not done verdict with cited evidence |
+| 6. Handoff note (I-PASS) | Partly | `mattpocock-skills:handoff`; kept: Severity, Synthesis by receiver |
+| 7. Handoff model — worker | Partly | Step 3 uses `mattpocock-skills:handoff`; rest kept |
+| 8. Handoff model — orchestrator | Kept | Step 2 written with `mattpocock-skills:handoff`; freeze / unfreeze are phase 2 |
+| 9. Checklists | Partly | `mattpocock-skills:to-tickets`, `mattpocock-skills:grilling`, `mattpocock-skills:code-review`, `mattpocock-skills:handoff` |
+| 10. Install prompt | Superseded | By the spec; kept as history |
+| 11. Sources | Kept | — |
 
 ## 1. Principles
 
@@ -16,11 +43,14 @@
 - **The coordinator doesn't execute.** The orchestrator plans, briefs, assigns and reviews; workers implement. (Google SRE / PagerDuty incident commander)
 - **Completion needs evidence.** A status or a claim doesn't prove done.
 - **Verify before every send; never resend automatically.** An uncertain delivery stays visible for a human. (Left Undone engine rule, unchanged.)
+  - **Kept** — not covered by Matt's skills (ADR 0001).
 - **The human gets decisions, not questions.** Plain language, options, a recommendation. (Completed Staff Work)
 
 ---
 
 ## 2. Roles
+
+> **Partly**: the Reviewer role uses `mattpocock-skills:code-review`; kept here: all roles. Terms are defined in `GLOSSARY.md`.
 
 | Role | Who | Does | Doesn't |
 |---|---|---|---|
@@ -41,6 +71,8 @@ It escalates to the CEO only: product behavior, money, access/credentials, irrev
 ---
 
 ## 3. Orchestration mode A — Single dispatch
+
+> **Partly**: flow kept; questions to the CEO use `mattpocock-skills:grilling`, the ticket format comes from `mattpocock-skills:to-tickets`, execution follows `mattpocock-skills:tdd`, review uses `mattpocock-skills:code-review`.
 
 One ticket, one worker. Also covers Together (several tasks, one worker).
 
@@ -63,6 +95,8 @@ CEO selects task(s)
 ---
 
 ## 4. Orchestration mode B — Team
+
+> **Partly**: `mattpocock-skills:to-spec` writes the spec, `mattpocock-skills:to-tickets` splits it into tickets with dependencies, `mattpocock-skills:grilling` batches decisions, `mattpocock-skills:code-review` serves the fresh reviewer, and the final integration step adds `mattpocock-skills:retro`; kept here: worktree isolation and stalled-worker handling (phase 2, engine).
 
 Several tickets, several workers, possibly in parallel.
 
@@ -88,6 +122,8 @@ CEO selects tasks
 
 ### 5.1 TICKET SPEC — orchestrator → worker (five-paragraph order, SMEAC + Commander's Intent)
 
+> **Partly**: `mattpocock-skills:to-tickets` supplies what to build, blocked by and acceptance criteria, and `mattpocock-skills:tdd` the test seams; kept here: Intent, Do-NOT-touch, Admin & logistics, Command & signal.
+
 ```markdown
 # TICKET <id>: <title>
 ## 1. Situation
@@ -107,6 +143,8 @@ Report language: <CEO's language, plain words>.
 
 ### 5.2 BACK BRIEF — worker → orchestrator, before any change (military back brief)
 
+> **Kept** — not covered by Matt's skills (ADR 0001).
+
 ```markdown
 BACK BRIEF — ticket <id>
 Mission: <one line, own words>
@@ -116,6 +154,8 @@ Unclear: <none | items → send BLOCKER instead of guessing>
 ```
 
 ### 5.3 CHANGE ORDER — orchestrator → worker, after dispatch (FRAGORD)
+
+> **Kept** — not covered by Matt's skills (ADR 0001).
 
 ```markdown
 CHANGE ORDER — ticket <id>
@@ -128,6 +168,8 @@ The original spec is never edited in place; changes are additive.
 
 ### 5.4 BLOCKER — worker → orchestrator (SBAR)
 
+> **Kept** — not covered by Matt's skills (ADR 0001).
+
 ```markdown
 BLOCKER — ticket <id>
 S: <what is happening now>
@@ -137,6 +179,8 @@ R: <what I recommend / need; options A/B if any>
 ```
 
 ### 5.5 DONE REPORT — worker → orchestrator
+
+> **Replaced by** `mattpocock-skills:pr` (ADR 0001). This text stays as the fallback when the skill is not available. Kept: evidence listed per acceptance criterion.
 
 ```markdown
 DONE — ticket <id>
@@ -148,6 +192,8 @@ Files changed: <list>
 ```
 
 ### 5.6 DECISION — orchestrator → CEO (Completed Staff Work)
+
+> **Replaced by** `mattpocock-skills:grilling` (ADR 0001). This text stays as the fallback when the skill is not available. Kept: the test "can the CEO answer with one letter?"
 
 ```markdown
 DECISION <n> — <short title>   (blocks: ticket <id> | nothing)
@@ -163,6 +209,8 @@ Test before sending: "If I were the CEO, could I just answer one letter?" If not
 
 ### 5.7 REVIEW — reviewer → record
 
+> **Partly**: `mattpocock-skills:code-review` (standards and spec axes); kept here: the Done / Not done verdict with evidence cited per criterion.
+
 ```markdown
 REVIEW — ticket <id>: DONE | NOT DONE
 Checked: <each acceptance check → evidence observed by the reviewer>
@@ -172,6 +220,8 @@ Reason (if NOT DONE): <what is missing>
 ---
 
 ## 6. Handoff note format (I-PASS)
+
+> **Partly**: `mattpocock-skills:handoff` generates the note; kept here: Severity and Synthesis by receiver.
 
 Used by any role that hands off. The software mapping of each letter is an **(adaptation)**; the five parts and the severity words are kept.
 
@@ -189,6 +239,8 @@ S — Synthesis by receiver: (filled by the successor) own-words summary + quest
 
 ## 7. Handoff model — worker
 
+> **Partly**: step 3 (the note) uses `mattpocock-skills:handoff`; the other steps are kept.
+
 1. **Trigger:** context near the limit, or the worker can't continue. Thresholds are an **(adaptation)**: warn ~60%, hand off ~70%.
 2. **Stop cleanly:** finish the current micro-step; no half-edited files; run the tests; commit if the spec allows it, otherwise list the uncommitted files.
 3. **Write the HANDOFF note (6)** and send it with the report.
@@ -200,6 +252,8 @@ S — Synthesis by receiver: (filled by the successor) own-words summary + quest
 ---
 
 ## 8. Handoff model — orchestrator
+
+> **Kept** — not covered by Matt's skills (ADR 0001). Step 2 (checkpoint) is written with `mattpocock-skills:handoff`; freeze / unfreeze (steps 1 and 9) are phase 2 (engine).
 
 Trigger: the CEO requests it (Left Undone `H`), or context near the limit.
 
@@ -223,6 +277,8 @@ Trigger: the CEO requests it (Left Undone `H`), or context near the limit.
 
 ## 9. Checklists
 
+> **Partly**: before dispatch use `mattpocock-skills:to-tickets` / `mattpocock-skills:grilling`, before closing `mattpocock-skills:code-review`, before handoff `mattpocock-skills:handoff` plus the kept synthesis.
+
 **Before dispatch (orchestrator)**
 - [ ] All 5 spec headings filled; Intent present; acceptance checks testable
 - [ ] Do-NOT-touch listed; model/effort chosen
@@ -241,6 +297,8 @@ Trigger: the CEO requests it (Left Undone `H`), or context near the limit.
 ---
 
 ## 10. Install prompt — Left Undone, separate worktree, for testing
+
+> Superseded by docs/specs/orchestration-loop.md; kept as history.
 
 Paste in the agent, at the root of the `left-undone-herdr` checkout, with this file at hand.
 
@@ -314,6 +372,8 @@ Final report, in plain words:
 ---
 
 ## 11. Sources
+
+> **Kept** — not covered by Matt's skills (ADR 0001).
 
 - FAA JO 7110.65, Appendix A — Transfer of Position Responsibility: https://www.faa.gov/air_traffic/publications/atpubs/atc_html/appendix_a.html
 - FEMA IS-200, Transfer of Command: https://emilms.fema.gov/is_0200c/groups/520.html

@@ -3,7 +3,7 @@ status: ativo
 area: omarchy
 prioridade: media
 resumo: Herdr panel for tracking tasks and promises by conversation
-atualizado: 2026-11-22
+atualizado: 2026-11-23
 ---
 
 # TODO — Left Undone for Herdr
@@ -43,6 +43,7 @@ atualizado: 2026-11-22
 
 ## Done
 
+- [x] 2026-11-23 T1: GLOSSARY.md, ADR 0001 and skills map in the framework doc.
 - [x] 2026-11-22 Orchestration loop spec (Matt Pocock skills + Agent Orchestration Framework), framework doc and diagrams saved on `feat/handoff-v2`; engine stays untouched in this phase.
 - [x] 2026-11-22 Live dispatch of 2 tasks in a disposable Claude Haiku conversation (`~/Projects/lu-handoff-sandbox`): Separate opened 2 tabs and Together 1 tab; workers reported done and all 4 tasks closed. Test tabs closed.
 - [x] 2026-11-19 Plain `codex` (daemon): `list` no longer offers the pane that started the Codex daemon (Herdr showed other panes' conversations there, a wrong-recipient risk), sends to it are refused, and daemon-client panes explain `codex --no-daemon` or marker recovery. Recovery explains the sandbox case. Verified live in a disposable tab: recovery, panel and send worked.
@@ -52,4 +53,3 @@ atualizado: 2026-11-22
 - [x] 2026-11-19 Dispatch request prompt now gives ready-to-run commands, valid model/effort values per CLI (weakest for execution, strongest for planning), a brief checklist and a Herdr/Left Undone command reference.
 - [x] 2026-11-19 Handoff (H) is universal for Codex and Claude: one short plug-and-play prompt that names an installed handoff skill only when found. Unit-tested; live run pending.
 - [x] 2026-11-19 Agents monitor shows context used (e.g. 273k / 1M · 27%) with abbreviated totals; [B] sets the Claude context window (automatic by default). Agents button moved to the top row.
-- [x] 2026-11-19 Dispatch accepts several tasks (separate tabs or together in one), page buttons and Close moved to the top, Close asks to export, and M opens the agents monitor below. Verified live except a real multi-tab dispatch.
