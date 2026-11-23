@@ -3,7 +3,7 @@
 > Framework for running coding agents as a team managed by a human CEO.
 > Two orchestration modes (single dispatch, team), the message formats between roles, and the handoff models for workers and orchestrators.
 > Every structure comes from a real-world practice (origin in parentheses). Anything without a direct source is marked **(adaptation)**.
-> Section 10 has the prompt to install it in a separate worktree of Left Undone for testing.
+> Section 10 has the prompt to install it in a separate worktree of Left Undone for testing; it is superseded by docs/specs/orchestration-loop.md and kept as history.
 > Skills map and the decision to adopt Matt Pocock's skills: see section 0 and ADR 0001. Spec: docs/specs/orchestration-loop.md.
 
 <!-- Saved verbatim-in-substance from the copy Vini pasted into the Claude session on 2026-11-22 (original: Windows Downloads/agent-orchestration-framework (1).md). -->
@@ -26,8 +26,8 @@ Matt Pocock's skills (`mattpocock-skills` plugin) replace or complete parts of t
 | 5.2 BACK BRIEF | Kept | — |
 | 5.3 CHANGE ORDER | Kept | — |
 | 5.4 BLOCKER (SBAR) | Kept | — |
-| 5.5 DONE REPORT | Replaced | `mattpocock-skills:pr`; kept: evidence per acceptance criterion |
-| 5.6 DECISION | Replaced | `mattpocock-skills:grilling`; kept: the one-letter test |
+| 5.5 DONE REPORT | Partly | `mattpocock-skills:pr` gives Summary, before/after Evidence, Merge Danger; kept: evidence per acceptance check |
+| 5.6 DECISION | Partly | `mattpocock-skills:grilling` gives numbered questions with a recommended answer; kept: the DECISION message and the one-letter test |
 | 5.7 REVIEW | Partly | `mattpocock-skills:code-review`; kept: Done / Not done verdict with cited evidence |
 | 6. Handoff note (I-PASS) | Partly | `mattpocock-skills:handoff`; kept: Severity, Synthesis by receiver |
 | 7. Handoff model — worker | Partly | Step 3 uses `mattpocock-skills:handoff`; rest kept |
@@ -37,6 +37,8 @@ Matt Pocock's skills (`mattpocock-skills` plugin) replace or complete parts of t
 | 11. Sources | Kept | — |
 
 ## 1. Principles
+
+> **Kept** — verify-before-send stays (ADR 0001); "size tickets to one context" is applied through `mattpocock-skills:to-tickets`.
 
 - **State lives in artifacts, not in heads.** If it's not in git, in the ticket record, or in a written report, treat it as missing. (FAA position relief: major problems occur with heavy reliance on memory)
 - **The best handoff is no handoff.** Size tickets to fit one context. Handoffs are the fallback.
@@ -180,7 +182,7 @@ R: <what I recommend / need; options A/B if any>
 
 ### 5.5 DONE REPORT — worker → orchestrator
 
-> **Replaced by** `mattpocock-skills:pr` (ADR 0001). This text stays as the fallback when the skill is not available. Kept: evidence listed per acceptance criterion.
+> **Partly**: `mattpocock-skills:pr` gives Summary, before/after Evidence and Merge Danger; kept here: evidence per acceptance check. This text stays as the fallback when the skill is not available.
 
 ```markdown
 DONE — ticket <id>
@@ -193,7 +195,7 @@ Files changed: <list>
 
 ### 5.6 DECISION — orchestrator → CEO (Completed Staff Work)
 
-> **Replaced by** `mattpocock-skills:grilling` (ADR 0001). This text stays as the fallback when the skill is not available. Kept: the test "can the CEO answer with one letter?"
+> **Partly**: `mattpocock-skills:grilling` gives numbered questions with a recommended answer; kept here: the DECISION message and the one-letter test. This text stays as the fallback when the skill is not available.
 
 ```markdown
 DECISION <n> — <short title>   (blocks: ticket <id> | nothing)

@@ -11,7 +11,7 @@ The human who decides product, money, access and priorities. Agents bring the CE
 _Avoid_: user, owner, boss, client
 
 **Main**:
-The agent conversation a panel is bound to: the one that receives what the panel sends and that hands tickets out to workers.
+The agent conversation a panel is bound to: the one that receives what the panel sends.
 _Avoid_: parent, linked agent, main session, source conversation
 
 **Orchestrator**:
@@ -25,7 +25,7 @@ _Avoid_: sub-agent, child, helper, dispatched session
 ### Panel
 
 **Panel**:
-The Left Undone view beside a conversation that lists its open tasks; it is where the human selects, sends, dispatches and hands off.
+The Left Undone view beside a conversation that lists its open tasks.
 _Avoid_: sidebar, widget, pane (a pane is Herdr's, not ours)
 
 **Binding**:
@@ -43,7 +43,7 @@ A task briefed for exactly one worker: what to build, what blocks it, its accept
 _Avoid_: issue, job, brief (the brief is the text that carries a ticket)
 
 **Dispatch**:
-Handing one or more tickets to a new worker, and the record of that hand-over until the worker reports. Separate gives each ticket its own worker; Together gives them all to one.
+Handing one or more tickets to a new worker.
 _Avoid_: launch, spawn, delegation
 
 **Verdict**:
