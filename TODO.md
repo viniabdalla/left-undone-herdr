@@ -10,6 +10,7 @@ atualizado: 2026-11-22
 
 ## In progress
 
+- [ ] Branch `feat/handoff-v2` (worktree `../left-undone-herdr-handoff-v2`): run the orchestration loop of `docs/specs/orchestration-loop.md` through Left Undone, tickets T1–T6 in `.left-undone/tasks.md`, orchestrator = a Claude session inside this worktree.
 - [ ] Review the partial protection for Codex after `/new` and `/resume` (commit `95f5e79` on branch `fix/codex-active-thread` in worktree `../left-undone-herdr-codex-title`).
 - [ ] Make the promise auditor show user-owned tasks in sessions without a project. This is Dev's first Hermes assignment, following `~/Projects/dev-hermes-setup/docs/orquestracao.md`.
 
@@ -42,6 +43,7 @@ atualizado: 2026-11-22
 
 ## Done
 
+- [x] 2026-11-22 Orchestration loop spec (Matt Pocock skills + Agent Orchestration Framework), framework doc and diagrams saved on `feat/handoff-v2`; engine stays untouched in this phase.
 - [x] 2026-11-22 Live dispatch of 2 tasks in a disposable Claude Haiku conversation (`~/Projects/lu-handoff-sandbox`): Separate opened 2 tabs and Together 1 tab; workers reported done and all 4 tasks closed. Test tabs closed.
 - [x] 2026-11-19 Plain `codex` (daemon): `list` no longer offers the pane that started the Codex daemon (Herdr showed other panes' conversations there, a wrong-recipient risk), sends to it are refused, and daemon-client panes explain `codex --no-daemon` or marker recovery. Recovery explains the sandbox case. Verified live in a disposable tab: recovery, panel and send worked.
 - [x] 2026-11-19 CLAUDE.md now documents dispatch, the agents monitor, handoff (H), per-turn completion review, the UI layout split and `pt.json` translation.
@@ -51,4 +53,3 @@ atualizado: 2026-11-22
 - [x] 2026-11-19 Handoff (H) is universal for Codex and Claude: one short plug-and-play prompt that names an installed handoff skill only when found. Unit-tested; live run pending.
 - [x] 2026-11-19 Agents monitor shows context used (e.g. 273k / 1M · 27%) with abbreviated totals; [B] sets the Claude context window (automatic by default). Agents button moved to the top row.
 - [x] 2026-11-19 Dispatch accepts several tasks (separate tabs or together in one), page buttons and Close moved to the top, Close asks to export, and M opens the agents monitor below. Verified live except a real multi-tab dispatch.
-- [x] 2026-11-19 Picker shows only the current Herdr workspace in two-line blocks; from Herdr the panel opens in the picker pane and offers selective import of repo tasks; the skill uses `open --current`. Verified live.

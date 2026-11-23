@@ -9,3 +9,5 @@ __pycache__/
 !.env.example
 # Local validation captures include machine paths and session identifiers.
 docs/evidence/
+# archify working files (final diagrams are copied to docs/diagrams/)
+.archify/
