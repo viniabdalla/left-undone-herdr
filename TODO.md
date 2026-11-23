@@ -10,7 +10,7 @@ atualizado: 2026-11-23
 
 ## In progress
 
-- [ ] Branch `feat/handoff-v2` (worktree `../left-undone-herdr-handoff-v2`): run the orchestration loop of `docs/specs/orchestration-loop.md` through Left Undone, tickets T1–T6 in `.left-undone/tasks.md`, orchestrator = a Claude session inside this worktree.
+- [ ] Branch `feat/handoff-v2` (worktree `../left-undone-herdr-handoff-v2`): run the orchestration loop of `docs/specs/orchestration-loop.md` through Left Undone, tickets T1–T6 in `.left-undone/tasks.md`, orchestrator = a Claude session inside this worktree. T1 done (5c9c83e, 1e4a07a); next: plan T2 and T5 in parallel. Note: to-spec, to-tickets, handoff and retro can't be invoked by agents (see ADR 0001).
 - [ ] Review the partial protection for Codex after `/new` and `/resume` (commit `95f5e79` on branch `fix/codex-active-thread` in worktree `../left-undone-herdr-codex-title`).
 - [ ] Make the promise auditor show user-owned tasks in sessions without a project. This is Dev's first Hermes assignment, following `~/Projects/dev-hermes-setup/docs/orquestracao.md`.
 
