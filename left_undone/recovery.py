@@ -84,9 +84,10 @@ def _recover(marker):
     session = os.environ.get('CODEX_THREAD_ID', '')
     if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', session):
         raise RuntimeError(tr('CODEX_THREAD_ID is missing. Run this from the Codex conversation.'))
-    matches = [];checked=0;histories=0;recent=0;reasons=[]
+    matches = [];checked=0;histories=0;recent=0;reasons=[];seen=0
     for proc in runtime.processes():
         if proc['kind'] != 'codex':continue
+        seen+=1
         try:
             env = runtime.process_environment(proc['pid'])
             if (env.get('HERDR_ENV') != '1' or not env.get('HERDR_SOCKET_PATH') or
@@ -105,7 +106,8 @@ def _recover(marker):
     if len(matches)>1:
         raise RuntimeError(tr('Marker visible in multiple panes. Nothing registered. Post a fresh marker in this conversation.'))
     if not matches:
-        stage=(tr('no Codex process with Herdr context') if not checked else
+        stage=(tr('no Codex process is visible; the command may run inside the Codex sandbox, so run it with full access') if not seen else
+               tr('no Codex process with Herdr context') if not checked else
                tr('current UUID history not found') if not histories else
                tr('Marker not found in recent commentary') if not recent else
                tr('Marker and process could not be verified in the visible pane'))

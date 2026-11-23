@@ -315,5 +315,9 @@
   "[B] Claude context window": "[B] Janela de contexto do Claude",
   "automatic": "automática",
   "Claude context window (empty = automatic)": "Janela de contexto do Claude (vazio = automática)",
-  "Prepare the handoff and open the agent in a new tab?": "Preparar o handoff e abrir o agente numa aba nova?"
+  "Prepare the handoff and open the agent in a new tab?": "Preparar o handoff e abrir o agente numa aba nova?",
+  "Codex runs on its shared background server (daemon), so Herdr cannot tell which conversation this pane shows. Start it with codex --no-daemon, or ask it to run marker recovery.": "O Codex roda no servidor compartilhado em segundo plano (daemon), então o Herdr não sabe qual conversa este painel mostra. Abra-o com codex --no-daemon, ou peça a recuperação por marcador.",
+  "the Codex background server (daemon) was started from this pane and announces other panes' conversations here. Stop or restart that daemon outside Herdr before using this pane.": "o servidor do Codex em segundo plano (daemon) foi iniciado neste painel e anuncia aqui conversas de outros painéis. Pare ou reinicie esse daemon fora do Herdr antes de usar este painel.",
+  "A Codex background server started from this pane can announce other conversations here. Nothing was sent.": "Um servidor do Codex em segundo plano iniciado neste painel pode anunciar outras conversas aqui. Nada foi enviado.",
+  "no Codex process is visible; the command may run inside the Codex sandbox, so run it with full access": "nenhum processo do Codex está visível; o comando pode estar rodando dentro do sandbox do Codex, então rode-o com acesso total"
 }

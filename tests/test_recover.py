@@ -111,3 +111,13 @@ class RecoveryTests(unittest.TestCase):
     def test_ambiguous_match_does_not_wait_for_one_candidate_to_disappear(self):
         def must_not_wait(_):raise AssertionError('Waiting cannot resolve ambiguous identity')
         with self.assertRaises(RuntimeError):self.recover(duplicate=True,wait=.5,on_wait=must_not_wait)
+
+
+class SandboxRecoveryTests(unittest.TestCase):
+    def test_no_visible_codex_process_points_to_the_sandbox(self):
+        from left_undone import recovery
+        with patch.dict(os.environ, {'CODEX_THREAD_ID': '01a1c50d-e2e7-72d2-ab3b-c7cefaaa4e20'}), \
+             patch.object(runtime, 'processes', return_value=[]):
+            with self.assertRaises(RuntimeError) as error:
+                recovery.recover('LU-' + 'd' * 32, wait_seconds=0)
+        self.assertIn('sandbox', str(error.exception))

@@ -3,7 +3,7 @@ status: ativo
 area: omarchy
 prioridade: media
 resumo: Herdr panel for tracking tasks and promises by conversation
-atualizado: 2026-11-19
+atualizado: 2026-11-22
 ---
 
 # TODO — Left Undone for Herdr
@@ -26,19 +26,24 @@ atualizado: 2026-11-19
 - [ ] Require evidence of completion. The curator closed “check SATA errors” when the error count went up.
 - [ ] Track the visible Codex conversation and correct a stale UUID after `/new` or `/resume` before the first reply. Repeat the live switch and resume checks that exposed this failure.
 - [ ] Exclude Claude's automatic compaction summaries (`isCompactSummary`) from user requests during curation. Check `isMeta` and Codex system messages as well.
-- [ ] Run a real dispatch of 2 tasks (Separate and Together) in a disposable conversation and check tabs, reports and completion.
 - [ ] Codex approval prompts (activity log, MCP calls) stall the handoff until someone approves; the 300 s waits can expire. Decide how to surface this in the panel.
-- [ ] ai-memory session routing filed a Codex test handoff under the wrong project (`tropico-agentes`). Investigate in ai-memory.
-- [ ] A Codex started as plain `codex` (daemon) is not identified by Herdr; only marker recovery works. Handoff successors use `--no-daemon`. Decide whether the panel should explain this.
+- [ ] ai-memory: `memory_handoff_begin` with no workspace/project from Codex (a static client) silently fell back to the server's last active project (`tropico-agentes`, cwd null). The agent fixed it itself. Fix belongs in ai-memory: refuse project-scoped writes without scope for static clients. Ask the user before messaging that project.
+- [ ] Panel shows "2 saved tasks in this repo, none imported" right after `import --id` of those same tasks (seen 2026-11-22). Refresh the notice after a CLI import.
+- [ ] Plain `codex` panes registered by marker recovery or Herdr restore keep their old UUID after `/new` or `/resume` (the daemon announces it elsewhere). Decide whether to block sends on daemon-client panes or only warn.
+- [ ] Pane `wH:pG` (kingston240) started the Codex daemon and is now refused. Restart the daemon outside Herdr (`codex app-server daemon restart`, may interrupt running Codex work) when convenient. Ask the user first.
+- [ ] Running `panel` collectors started before 2026-11-19 17:30 use the old code. Reopen them to get the daemon-pane check.
 - [ ] Apply the plug-and-play prompt idea (short prompt, skill named only if installed) to the other buttons that prompt the agent.
 - [ ] Watch real use of the new picker and `open --current` from Codex (app-server tools may not descend from the TUI process; fallback is `CODEX_THREAD_ID`).
 
 ## Blocked
 
 - [ ] Close the gap between verification and sending. This requires a Herdr API that can condition delivery on the UUID.
+- [ ] Automatic identification of plain `codex` (daemon). Herdr's Codex hook runs inside the daemon with the pane that started it, and nothing outside Codex links a client process to its thread (the `thread-id` terminal title is truncated). Needs a Herdr hook or Codex change. Until then, use `codex --no-daemon` or marker recovery.
 
 ## Done
 
+- [x] 2026-11-22 Live dispatch of 2 tasks in a disposable Claude Haiku conversation (`~/Projects/lu-handoff-sandbox`): Separate opened 2 tabs and Together 1 tab; workers reported done and all 4 tasks closed. Test tabs closed.
+- [x] 2026-11-19 Plain `codex` (daemon): `list` no longer offers the pane that started the Codex daemon (Herdr showed other panes' conversations there, a wrong-recipient risk), sends to it are refused, and daemon-client panes explain `codex --no-daemon` or marker recovery. Recovery explains the sandbox case. Verified live in a disposable tab: recovery, panel and send worked.
 - [x] 2026-11-19 CLAUDE.md now documents dispatch, the agents monitor, handoff (H), per-turn completion review, the UI layout split and `pt.json` translation.
 - [x] 2026-11-19 Dispatch workers on the default Claude account now start without `CLAUDE_CONFIG_DIR`, like handoff successors (shared `runtime.account_variable`).
 - [x] 2026-11-19 Ran H live with Claude and Codex in disposable sandboxes (`~/Projects/lu-handoff-sandbox*`): every stage passed, and Claude /init detection waits for the reply end. Fixed default Claude account launch without `CLAUDE_CONFIG_DIR`, the successor transcript race, and the wrapped `/status` UUID in narrow panes.
@@ -47,5 +52,3 @@ atualizado: 2026-11-19
 - [x] 2026-11-19 Agents monitor shows context used (e.g. 273k / 1M · 27%) with abbreviated totals; [B] sets the Claude context window (automatic by default). Agents button moved to the top row.
 - [x] 2026-11-19 Dispatch accepts several tasks (separate tabs or together in one), page buttons and Close moved to the top, Close asks to export, and M opens the agents monitor below. Verified live except a real multi-tab dispatch.
 - [x] 2026-11-19 Picker shows only the current Herdr workspace in two-line blocks; from Herdr the panel opens in the picker pane and offers selective import of repo tasks; the skill uses `open --current`. Verified live.
-- [x] 2026-11-19 Opening a panel whose old copy sits in another tab now closes it and reopens beside the conversation. Verified live and with a regression test.
-- [x] 2026-11-18 Added a dedicated handoff confirmation screen and switched successor launch to a new Herdr tab. Verified the screen and disposable tab creation.

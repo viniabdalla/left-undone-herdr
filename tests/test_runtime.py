@@ -21,6 +21,7 @@ class RuntimeTests(unittest.TestCase):
         info={'pid':10,'started':'123','kind':'codex','pane':'w1:p1','account':str(self.root)}
         with patch('left_undone.runtime.herdr',side_effect=api), \
              patch('left_undone.runtime.process_info',return_value=info), \
+             patch('left_undone.runtime.detached_codex_reporters',return_value={}), \
              patch('left_undone.runtime.resolve_history',return_value=Path(self.binding.history)):
             self.live['agent_status']='working'
             with self.assertRaises(AgentBusy):verify(self.binding,ready=True)
