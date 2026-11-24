@@ -49,6 +49,28 @@ class ExchangeTests(unittest.TestCase):
         self.assertEqual(import_selected(self.b, [second['id']]), 0)
         self.assertNotIn('Second', path.read_text())
 
+    def test_captured_export_preserves_identity_tombstones_and_other_conversation(self):
+        from left_undone.exchange import capture_export_rows, export_snapshot
+        self.b.add('task','Other')
+        path = export_project(self.b)
+        self.a.add('task','Close')
+        export_project(self.a)
+        self.a.done([self.a.items()[0]['id']])
+        self.a.add('promise','Approved')
+        rows = capture_export_rows(self.a)
+        self.a.add('promise','Late')
+        path.write_text('Notes\n'+path.read_text())
+        _, ids = export_snapshot(self.a,rows=rows)
+        choices = import_choices(self.b)
+        self.assertEqual([c['text'] for c in choices], ['Other','Approved'])
+        self.assertEqual(ids,[choices[1]['id']])
+        self.assertIn('<!-- left-undone:closed=',path.read_text())
+        self.assertTrue(path.read_text().startswith('Notes\n'))
+        original = path.read_bytes()
+        with self.assertRaises(ValueError):
+            export_snapshot(self.b,rows=rows)
+        self.assertEqual(path.read_bytes(),original)
+
     def test_empty_export_preserves_file_and_unknown_format_is_safe(self):
         self.a.add('task', 'Original')
         path = export_project(self.a)

@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -26,7 +27,7 @@ case "$2" in
     *) exit 1 ;;
 esac
 """);herdr.chmod(0o755)
-            env={**os.environ,'HOME':str(home),'PATH':str(bin)+':'+os.environ['PATH']}
+            env={**os.environ,'HOME':str(home),'LEFT_UNDONE_STATE_DIR':str(home/'.local/state/left-undone-herdr'),'PATH':str(bin)+':'+os.environ['PATH']}
             command=home/'.local/bin/left-undone'
             for _ in range(2):
                 result=subprocess.run([sys.executable,str(project/'install.py')],env=env,capture_output=True,text=True)
@@ -38,7 +39,11 @@ esac
             skill=home/'.agents/skills/left-undone-herdr'
             claude_skill=home/'.claude/skills/left-undone-herdr'
             state=home/'.local/state/left-undone-herdr'
-            state.mkdir(parents=True)
+            result=subprocess.run([str(command),'methods','show','handoff','--state',str(state)],env=env,cwd=home,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            digest=json.loads(result.stdout)['pin']['bundle_sha256']
+            archive=state/'methods/bundles'/digest/'manifest.json'
+            manifest=archive.read_bytes()
             data=state/'state.db';data.write_text('persisted tasks')
             skill.unlink();skill.symlink_to(home/'unrelated-skill')
             for _ in range(2):
@@ -49,6 +54,7 @@ esac
                 self.assertTrue(skill.is_symlink())
                 self.assertFalse((home/'plugin-root').exists())
                 self.assertEqual(data.read_text(),'persisted tasks')
+                self.assertEqual(archive.read_bytes(),manifest)
             skill.unlink()
             (home/'plugin-root').write_text(str(home/'other-checkout'))
             for script in ('install.py','uninstall.py'):

@@ -84,7 +84,8 @@ def _key(row):
 
 def _local(store):
     # id, source and origin are persistent even if a collector renames an item.
-    return store.conn.execute('SELECT * FROM items WHERE session=? ORDER BY id', (store.session,))
+    where,args=store.scope()
+    return store.conn.execute('SELECT * FROM items WHERE '+where+' ORDER BY id',args)
 
 
 def open_exchange_ids(store):
@@ -118,6 +119,7 @@ def import_selected(store, ids, project=None):
     with _locked(path), store.conn:
         store.conn.execute('BEGIN IMMEDIATE')
         _, entries, _ = _document(path)
+        store.require_owner()
         owned = {_key(row) for row in _local(store)}
         for key, value in _available(store, path, entries).items():
             if value is None or key not in requested or key in owned:
@@ -132,13 +134,25 @@ def export_project(store, project=None):
     return export_snapshot(store, project)[0]
 
 
-def export_snapshot(store, project=None):
+def capture_export_rows(store):
+    """Freeze all physical rows, including tombstones, in the caller's read snapshot."""
+    return tuple(_local(store))
+
+
+def export_snapshot(store, project=None, *, rows=None):
     """Publish and return the IDs of this conversation's published open rows."""
     published = []
     path = _path(store, project)
     with _locked(path):
         prefix, entries, suffix = _document(path)
-        for row in _local(store):
+        # Validate only membership here. Re-reading item contents would replace the approved snapshot.
+        sessions = {store.session}
+        sessions.update(row[0] for row in store.conn.execute(
+            'SELECT m.session FROM scope_sessions m JOIN work_scopes s ON s.scope=m.scope WHERE s.owner=?',
+            (store.session,)))
+        for row in _local(store) if rows is None else rows:
+            if row['session'] not in sessions:
+                raise ValueError('Export snapshot belongs to another conversation')
             key = _key(row)
             if row['status'] == 'open':
                 if key not in entries or (entries[key] is not None and row['source'] != _SOURCE + key):

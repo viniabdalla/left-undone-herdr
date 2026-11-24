@@ -5,10 +5,20 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def codex_plan(job, env, prompt, question_status):
+class Clarification(ValueError):
+    pass
+
+
+def codex_plan(job, env, prompt, question_status, on_child=None):
     # The interactive binary has no plan-mode startup flag. Its app-server
     # accepts the same collaboration preset as /plan and emits a typed plan.
-    proc = subprocess.Popen(['codex', 'app-server'], cwd=job['cwd'], env=env,
+    argv = ['codex','app-server']
+    if job.get('proposal'):
+        for setting in ('mcp_servers={}','features.apps=false','features.hooks=false','features.multi_agent=false',
+                        'features.shell_tool=false','features.unified_exec=false','features.skip_host_skill_discovery=true',
+                        'web_search="disabled"'):
+            argv.extend(('-c',setting))
+    proc = subprocess.Popen(argv, cwd=job['cwd'], env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def write(message):
@@ -31,12 +41,22 @@ def codex_plan(job, env, prompt, question_status):
                 return response['result']
 
     try:
+        if on_child:
+            on_child(proc)
         request(1, 'initialize', {'clientInfo': {'name': 'left_undone', 'version': '1'},
                                   'capabilities': {'experimentalApi': True}})
         write({'method': 'initialized'})
-        thread = request(2, 'thread/start', {'model': job['model'], 'cwd': job['cwd'],
-                         'sandbox': 'read-only', 'approvalPolicy': 'never'})['thread']['id']
-        mode = {'mode': 'plan', 'settings': {'model': job['model'],
+        params = dict(model=job['model'],cwd=job['cwd'],sandbox='read-only',approvalPolicy='never')
+        if job.get('proposal'):
+            params.update(ephemeral=True,environments=[],selectedCapabilityRoots=[],dynamicTools=[])
+        started = request(2,'thread/start',params)
+        thread = started['thread']['id']
+        if job.get('proposal'):
+            servers = request(4,'mcpServerStatus/list',{'threadId':thread,'limit':1})
+            if servers.get('data')!=[] or servers.get('nextCursor'):
+                raise ValueError('Planning requires an isolated thread without MCP services')
+        model = started['model'] if job.get('proposal') and not job['model'] else job['model']
+        mode = {'mode': 'plan', 'settings': {'model': model,
                 'reasoning_effort': job['effort'], 'developer_instructions': None}}
         turn = request(3, 'turn/start', {'threadId': thread, 'collaborationMode': mode,
                        'input': [{'type': 'text', 'text': prompt}]})['turn']['id']
@@ -48,6 +68,8 @@ def codex_plan(job, env, prompt, question_status):
             data = event.get('params', {})
             if 'id' in event and method:
                 if method == 'item/tool/requestUserInput' and data.get('turnId') == turn:
+                    if job.get('proposal'):
+                        raise Clarification('\n'.join(q['question'] for q in data['questions']))
                     answers = {}
                     question_status('\n'.join(q['question'] for q in data['questions']))
                     for question in data['questions']:
@@ -65,7 +87,7 @@ def codex_plan(job, env, prompt, question_status):
                     plan = item['text']
                 elif item['type'] == 'agentMessage':
                     last_message = item['text']
-                    print(last_message, flush=True)
+                    if not job.get('proposal'): print(last_message, flush=True)
             elif method == 'turn/completed' and data['turn']['id'] == turn:
                 if data['turn']['status'] != 'completed':
                     raise RuntimeError((data['turn'].get('error') or {}).get('message') or data['turn']['status'])
@@ -84,24 +106,70 @@ def codex_plan(job, env, prompt, question_status):
         proc.stdout.close()
 
 
-def run(kind, job, env, question_status):
+def run(kind, job, env, question_status, *, on_child=None):
+    job = dict(job)
     prompt = (f"Prepare an implementation plan for this task in {job['cwd']}:\n{job['task']}\n\n"
               f"Parent agent's brief:\n{job['brief']}\n\n"
               "Return the complete proposed plan in the requested language. "
               "Leave all implementation for a separate execution dispatch.")
+    if job.get('proposal'):
+        prompt = job['brief']
+    elif job.get('pinned'):
+        prompt += ("\nUse the pinned method as context for the plan. Keep implementation, assignment, "
+                   "and integration for a later dispatch. Preserve unresolved questions.")
     if kind == 'codex':
-        return codex_plan(job, env, prompt, question_status)
+        return codex_plan(job, env, prompt, question_status, on_child)
+    if job.get('proposal'):
+        schema = {'type':'object','properties':{'kind':{'type':'string','enum':['proposal','question']},
+                  'text':{'type':'string'}},'required':['kind','text'],'additionalProperties':False}
+        with subprocess.Popen(['claude','--print','--permission-mode','plan','--model',job['model'],
+                               '--effort',job['effort'],'--tools','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
+                               '--no-session-persistence','--setting-sources','','--settings','{"disableAllHooks":true}',
+                               '--output-format','json','--json-schema',json.dumps(schema)],
+                              cwd=job['cwd'],env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as proc:
+            try:
+                on_child(proc)
+                output,_ = proc.communicate(prompt)
+            finally:
+                if proc.poll() is None: proc.kill()
+        result = json.loads(output)
+        if proc.returncode or result.get('is_error'):
+            raise RuntimeError('Claude proposal failed')
+        output = result.get('structured_output')
+        if not isinstance(output,dict) or not isinstance(output.get('text'),str):
+            raise ValueError('Missing structured planning response')
+        if output.get('kind')=='question': raise Clarification(output['text'])
+        if output.get('kind')!='proposal': raise ValueError('Unknown planning response kind')
+        return output['text']
     # Claude writes its native plan to a named Markdown file. A private
     # directory gives this dispatch exclusive ownership of the result.
     with TemporaryDirectory(dir=job['cwd'], prefix='.left-undone-plan-') as directory:
         argv = ['claude', '--print', '--permission-mode', 'plan', '--model', job['model'],
                 '--effort', job['effort'], '--tools', 'Read,Glob,Grep,Write,Edit',
                 '--settings', json.dumps({'plansDirectory': Path(directory).name}),
-                '--output-format', 'json', '--', prompt]
-        proc = subprocess.run(argv, cwd=job['cwd'], env=env, stdout=subprocess.PIPE, text=True)
-        result = json.loads(proc.stdout) if proc.stdout.strip() else {}
+                '--output-format', 'json']
+        if job.get('pinned'):
+            shape = {'type':'object','properties':{'kind':{'type':'string','enum':['proposal','question']},
+                     'text':{'type':'string'}},'required':['kind','text'],'additionalProperties':False}
+            argv.extend(('--json-schema', json.dumps(shape)))
+            prompt += (' If a decision blocks a complete native plan, return kind question with the exact '
+                       'question in text. When the native plan is complete, return kind proposal.')
+        argv.extend(('--', prompt))
+        with subprocess.Popen(argv, cwd=job['cwd'], env=env, stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                if on_child:
+                    on_child(proc)
+                output, _ = proc.communicate()
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+        result = json.loads(output) if output.strip() else {}
         if proc.returncode or result.get('is_error'):
             raise RuntimeError(result.get('result') or f'Claude exited with status {proc.returncode}')
+        structured = result.get('structured_output')
+        if (job.get('pinned') and isinstance(structured,dict) and structured.get('kind')=='question'
+                and isinstance(structured.get('text'),str) and structured['text'].strip()):
+            raise Clarification(structured['text'].strip())
         files = [p for p in Path(directory).glob('*.md') if not p.is_symlink() and p.is_file()]
         if len(files) == 1:
             plan = files[0].read_text().strip()

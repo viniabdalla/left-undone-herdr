@@ -6,8 +6,13 @@ from .language import tr
 def request_collection(worker,path):
     if worker.poll() is not None:
         raise RuntimeError(tr('Collector stopped. Close and reopen the panel.'))
-    path.touch(mode=0o600)
+    wake_collection(path)
     return tr('Collection requested. Waiting for the collector.')
+
+
+def wake_collection(path):
+    """Publish the same coalesced request from outside the panel process."""
+    path.touch(mode=0o600)
 
 
 def wait_for_collection(path,seconds):

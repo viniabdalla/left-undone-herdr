@@ -32,7 +32,7 @@ class Window:
 
 class ReadableUITests(unittest.TestCase):
     def test_handoff_confirmation_survives_reload_and_enter_or_cancel(self):
-        from left_undone.renewal import journal
+        from left_undone import renewal, work_state
         from unittest.mock import Mock
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
@@ -40,25 +40,79 @@ class ReadableUITests(unittest.TestCase):
             store=ProjectStore(root/'state.db',binding.key,folder)
             self.addCleanup(store.close)
             store.add('task','Carry this task')
+            store.toggle(store.items()[0]['id'])
             for key in ('\n','h','\x1b'):
-                path=journal(root,binding)
-                path.write_text(json.dumps(dict(stage='confirm',active='new',selection=[],approval='stale')))
-                window=Window(['a',key,'\x1b','2'])
+                path=renewal.journal(root,binding)
+                with patch.object(renewal,'active_source',return_value=binding), \
+                     patch.object(renewal,'session_project',return_value=root), \
+                     self.assertRaises(renewal.ConfirmationRequired):
+                    renewal.run(root,binding)
+                old=renewal.pending_confirmation(root,binding,store)
+                checkpoint=work_state.Checkpoint(**old['checkpoint']['value'])
+                store.add('promise','New evidence '+repr(key))
+                window=Window([])
+                # Close the test panel after one decision, leaving the journal for reload.
+                window.get_wch=Mock(side_effect=['a',key,KeyboardInterrupt()])
                 worker=Mock()
                 worker.poll.return_value=None
-                with patch.object(ui.subprocess,'Popen',return_value=worker) as launch:
+                with patch.object(ui.subprocess,'Popen',return_value=worker) as launch, \
+                     self.assertRaises(KeyboardInterrupt):
                     ui.panel(window,binding,root,root/'binding.json')
                 self.assertIn('[H Confirm handoff]',window.frames[0])
                 self.assertIn('new tab?',window.frames[0])
-                self.assertIn('1 item',window.frames[1])
+                self.assertIn(f'{len(store.items())} items',window.frames[1])
+                renewals=[c for c in launch.call_args_list if 'renew' in c.args[0]]
+                self.assertTrue(store.items()[0]['selected'])
                 if key=='\x1b':
                     self.assertFalse(path.exists())
-                    # Only the collector; the repo lookup for saved tasks runs git.
-                    self.assertEqual(sum(c.args[0][0]!='git' for c in launch.call_args_list),1)
+                    self.assertFalse(renewals)
+                    work_state.require_assignment(store.conn,main=binding.key,generation=checkpoint.owner_generation)
+                    delta=work_state.changes_since(store.conn,checkpoint)
+                    self.assertEqual(delta[-1]['kind'],'cancel')
+                    self.assertTrue(any(d.get('text')=='New evidence '+repr(key) for d in delta))
                 else:
                     approval=json.loads(path.read_text())['approval']
-                    self.assertNotEqual(approval,'stale')
-                    self.assertEqual(launch.call_args.args[0][-2:],['--confirm-source',approval])
+                    self.assertNotEqual(approval,old['approval'])
+                    self.assertEqual([call.args[0][-2:] for call in renewals],[['--confirm-source',approval]])
+
+    def test_v_persists_review_while_handoff_coordinator_is_active(self):
+        from left_undone import manual_review, renewal, work_state
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            binding = Binding('codex','main',folder,'pane','term','ws','history',1,'1')
+            store = ProjectStore(root/'state.db',binding.key,root)
+            self.addCleanup(store.close)
+            store.add('task','Still pending')
+            store.add('promise','Delivered')
+            first, second = store.items()
+            with patch.object(renewal,'active_source',return_value=binding), \
+                 patch.object(renewal,'session_project',return_value=root), self.assertRaises(renewal.ConfirmationRequired):
+                renewal.run(root,binding)
+            cp = work_state.active_checkpoint(store.conn,binding.key)
+            report = [dict(id=first['id'],task=first['text'],state='open',reason='Needs work'),
+                      dict(id=second['id'],task=second['text'],state='done',reason='Verified',source='turn',quote='Done')]
+            def launch(argv, **kwargs):
+                if 'review' in argv:
+                    manual_review.review_session(root,store,binding)
+                    return Mock(poll=lambda:0)
+                return Mock(poll=lambda:None)
+            win = Window([])
+            win.get_wch = Mock(side_effect=['H','V','V',KeyboardInterrupt()])
+            with patch.object(ui,'import_choices',return_value=[]), \
+                 patch.object(ui.subprocess,'Popen',side_effect=launch) as processes, \
+                 patch.object(manual_review,'check_tasks',return_value=report), patch.object(manual_review,'verify'), \
+                 patch.object(manual_review,'send') as send, patch.object(manual_review,'queue') as queue, \
+                 self.assertRaises(KeyboardInterrupt):
+                ui.panel(win,binding,root,root/'binding.json')
+            self.assertIn('renew',[c.args[0][2] for c in processes.call_args_list])
+            self.assertTrue(any('suspended' in frame and 'Verified' in frame for frame in win.frames))
+            data, = store.conn.execute('SELECT report FROM manual_reviews WHERE session=?',(binding.key,)).fetchone()
+            self.assertEqual(json.loads(data)[0]['delivery'],'suspended')
+            self.assertEqual([i['id'] for i in store.items()],[first['id']])
+            send.assert_not_called()
+            queue.assert_not_called()
+            self.assertEqual(work_state.active_checkpoint(store.conn,binding.key),cp)
 
     def test_history_and_project_navigation_preserve_binding_and_scoped_selection(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -2,9 +2,10 @@
 import json
 import math
 from .language import tr
+from . import work_state
 
 
-def organize_items(store,changes,event,*,associate=None):
+def organize_items(store,changes,event,*,associate=None,generation=None):
     """Apply a reviewed snapshot atomically, retaining IDs, sources and tombstones."""
     conn=store.conn
     conn.execute('''CREATE TABLE IF NOT EXISTS panel_organization (
@@ -14,8 +15,12 @@ def organize_items(store,changes,event,*,associate=None):
     conn.commit()
     with store.curation_lock(), conn:
         conn.execute('BEGIN IMMEDIATE')
+        _,current_generation=work_state.owner_scope(conn,store.session)
+        if generation is not None and generation!=current_generation:
+            raise work_state.StaleWork('Conversation owner generation changed')
         if conn.execute('SELECT 1 FROM panel_organization o JOIN items i ON i.id=o.item '
-                        'WHERE o.event=? AND i.session=?', (event, store.session)).fetchone():
+                        'WHERE o.event=? AND '+work_state.scope_filter('i.session'),
+                        (event,store.session,store.session)).fetchone():
             return 0
         if associate is not None:
             current=conn.execute('SELECT project FROM project_sessions WHERE session=?',(store.session,)).fetchone()
@@ -29,6 +34,8 @@ def organize_items(store,changes,event,*,associate=None):
             if row['origin'] not in ('task','import'):raise ValueError(tr('Private promises cannot be moved'))
             if row['origin']=='task' and not str(row['source']).startswith('curator:'):
                 raise ValueError(tr('Native tasks remain linked to the original collector'))
+            if change.get('reason') and conn.execute('SELECT 1 FROM guarded_objectives WHERE item=?', (item,)).fetchone():
+                raise ValueError(tr('Awaiting Main review'))
             if not change.get('evidence'):raise ValueError(tr('Organization requires explicit evidence'))
             if 'created_at' in change and (type(change['created_at']) not in (int,float) or not math.isfinite(change['created_at'])):
                 raise ValueError(tr('Invalid creation date'))
@@ -36,8 +43,10 @@ def organize_items(store,changes,event,*,associate=None):
         for change,before in snapshot:
             item=before['id']
             conn.execute('INSERT OR IGNORE INTO project_catalog VALUES(?)',(change['project'],))
-            conn.execute('UPDATE items SET text=? WHERE id=? AND session=?',
-                         (change.get('text',before['text']),item,store.session))
+            updated=conn.execute('UPDATE items SET text=? WHERE id=? AND session=?',
+                                 (change.get('text',before['text']),item,before['session']))
+            if updated.rowcount!=1:
+                raise work_state.StaleWork('Organization item changed')
             if change.get('reason'):
                 conn.execute("UPDATE items SET status='done',selected=0,dismissed=1 WHERE id=?",(item,))
                 conn.execute('INSERT OR REPLACE INTO item_closures VALUES(?,?,?)',(item,change['reason'],change['evidence']))

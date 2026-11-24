@@ -1,0 +1,615 @@
+{
+  "actions": {
+    "code-review": "skills/engineering/code-review/SKILL.md",
+    "grill-with-docs": "skills/engineering/grill-with-docs/SKILL.md",
+    "implement-spec": "skills/engineering/implement-spec/SKILL.md",
+    "improve-codebase-architecture": "skills/engineering/improve-codebase-architecture/SKILL.md",
+    "retro": "skills/engineering/retro/SKILL.md",
+    "teach": "skills/productivity/teach/SKILL.md",
+    "to-spec": "skills/engineering/to-spec/SKILL.md",
+    "to-tickets": "skills/engineering/to-tickets/SKILL.md"
+  },
+  "adaptation_version": "lu.1",
+  "files": {
+    "skills/engineering/code-review/SKILL.md": {
+      "effective_sha256": "066f5f7f15e2e3ba89cea9968a699cfb0bd7dc7cceb13a6b2dcc6f2fe5d7fb0b",
+      "reason": "Bind both review axes to the actual diff and evidence. Main controls independent review and verdict.",
+      "references": {
+        "/setup-matt-pocock-skills": {
+          "kind": "controller",
+          "target": "Left Undone tracker"
+        },
+        "CODING_STANDARDS.md": {
+          "kind": "project",
+          "target": "CODING_STANDARDS.md"
+        },
+        "CONTRIBUTING.md": {
+          "kind": "project",
+          "target": "CONTRIBUTING.md"
+        },
+        "Fowler": {
+          "kind": "citation",
+          "target": "Refactoring, chapter 3"
+        },
+        "actors": {
+          "kind": "controller",
+          "target": "Main and approved Dispatch assignments"
+        },
+        "docs/, specs/, .scratch/": {
+          "kind": "project",
+          "target": "spec selected for the current diff"
+        }
+      },
+      "sha256": "09eb147f793e4647949edd32dbad278f0554dfb56e0d46b699cd4c2c55bf0357"
+    },
+    "skills/engineering/codebase-design/DEEPENING.md": {
+      "references": {
+        "SKILL.md": {
+          "kind": "required",
+          "target": "skills/engineering/codebase-design/SKILL.md"
+        }
+      },
+      "sha256": "f3dd099ce99289bd213914d8ee3e2429b78309c3957ca4583f7659551b1d53c1"
+    },
+    "skills/engineering/codebase-design/DESIGN-IT-TWICE.md": {
+      "effective_sha256": "df74d6fb4ad7e6bff976157342276a7502db43b1e2e338583361417de04cdc01",
+      "reason": "Preserve alternative designs while leaving actor selection to Main.",
+      "references": {
+        "DEEPENING.md": {
+          "kind": "required",
+          "target": "skills/engineering/codebase-design/DEEPENING.md"
+        },
+        "GLOSSARY.md": {
+          "kind": "project",
+          "target": "GLOSSARY.md"
+        },
+        "Ousterhout": {
+          "kind": "citation",
+          "target": "Design It Twice"
+        },
+        "SKILL.md": {
+          "kind": "required",
+          "target": "skills/engineering/codebase-design/SKILL.md"
+        },
+        "actors": {
+          "kind": "controller",
+          "target": "Main and approved Dispatch assignments"
+        }
+      },
+      "sha256": "52b52e75655a27aea59c6966b410bac82448968ad46ef1ebb9f07c274e3ae010"
+    },
+    "skills/engineering/codebase-design/SKILL.md": {
+      "effective_sha256": "994e433ef72819f0306751e771f1aae076db1718dc0bee172141bca7c4433349",
+      "reason": "Use the local alternative-interface exercise.",
+      "references": {
+        "DEEPENING.md": {
+          "kind": "conditional",
+          "target": "skills/engineering/codebase-design/DEEPENING.md"
+        },
+        "DESIGN-IT-TWICE.md": {
+          "kind": "conditional",
+          "target": "skills/engineering/codebase-design/DESIGN-IT-TWICE.md"
+        }
+      },
+      "sha256": "2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2"
+    },
+    "skills/engineering/domain-modeling/ADR-FORMAT.md": {
+      "references": {
+        "docs/adr/": {
+          "kind": "project",
+          "target": "docs/adr/"
+        }
+      },
+      "sha256": "944c92aa790e8fbdc9199640b170979abb8a34ba8d0fe18c2a01a63bce140ca0"
+    },
+    "skills/engineering/domain-modeling/GLOSSARY-FORMAT.md": {
+      "references": {
+        "./src/billing/GLOSSARY.md": {
+          "kind": "example",
+          "target": "./src/billing/GLOSSARY.md"
+        },
+        "./src/fulfillment/GLOSSARY.md": {
+          "kind": "example",
+          "target": "./src/fulfillment/GLOSSARY.md"
+        },
+        "./src/ordering/GLOSSARY.md": {
+          "kind": "example",
+          "target": "./src/ordering/GLOSSARY.md"
+        },
+        "GLOSSARY-MAP.md": {
+          "kind": "project",
+          "target": "GLOSSARY-MAP.md"
+        },
+        "GLOSSARY.md": {
+          "kind": "project",
+          "target": "GLOSSARY.md"
+        }
+      },
+      "sha256": "21dcc40cdec8e151a829b98ab1517c1867bc444e3665134a98c6983411996801"
+    },
+    "skills/engineering/domain-modeling/SKILL.md": {
+      "effective_sha256": "5da35a20ade2cd7b1c14268300e96f82f7935a8b6decf181f89143a79b535106",
+      "reason": "Stage domain documents for approval.",
+      "references": {
+        "./ADR-FORMAT.md": {
+          "kind": "conditional",
+          "target": "skills/engineering/domain-modeling/ADR-FORMAT.md"
+        },
+        "./GLOSSARY-FORMAT.md": {
+          "kind": "conditional",
+          "target": "skills/engineering/domain-modeling/GLOSSARY-FORMAT.md"
+        },
+        "0001-event-sourced-orders.md": {
+          "kind": "example",
+          "target": "illustrative ADR filename"
+        },
+        "0002-postgres-for-write-model.md": {
+          "kind": "example",
+          "target": "illustrative ADR filename"
+        },
+        "GLOSSARY-MAP.md": {
+          "kind": "project",
+          "target": "GLOSSARY-MAP.md"
+        },
+        "GLOSSARY.md": {
+          "kind": "project",
+          "target": "GLOSSARY.md"
+        },
+        "docs/adr/": {
+          "kind": "project",
+          "target": "docs/adr/"
+        }
+      },
+      "sha256": "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3"
+    },
+    "skills/engineering/grill-with-docs/SKILL.md": {
+      "effective_sha256": "ec827fe7b0fdc6029977f8ff766725db29e9ed8230af23dc0a3816c5cc55a539",
+      "reason": "Resolve both instructions inside the packet and stage project edits for approval.",
+      "references": {
+        "domain-modeling": {
+          "kind": "required",
+          "target": "skills/engineering/domain-modeling/SKILL.md"
+        },
+        "grilling": {
+          "kind": "required",
+          "target": "skills/productivity/grilling/SKILL.md"
+        }
+      },
+      "sha256": "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe"
+    },
+    "skills/engineering/implement-spec/SKILL.md": {
+      "effective_sha256": "a9a1c99c5231bdb7f441025068b7b0acef21e35e39492bf0751dbeb611428c0b",
+      "reason": "Replace upstream branch, tracker and subagent automation with Dispatch ownership, TDD, evidence and Main review.",
+      "references": {
+        "/setup-matt-pocock-skills": {
+          "kind": "controller",
+          "target": "Left Undone tracker"
+        },
+        "/to-spec": {
+          "kind": "concept",
+          "target": "spec or tickets supplied by Main"
+        },
+        "/to-tickets": {
+          "kind": "concept",
+          "target": "spec or tickets supplied by Main"
+        },
+        "When Dispatch transfers an attempt": {
+          "kind": "conditional",
+          "target": "skills/productivity/handoff/SKILL.md"
+        },
+        "When a PR body is explicitly requested": {
+          "kind": "conditional",
+          "target": "skills/engineering/pr/SKILL.md"
+        },
+        "actors": {
+          "kind": "controller",
+          "target": "Main and approved Dispatch assignments"
+        },
+        "code-review": {
+          "kind": "required",
+          "target": "skills/engineering/code-review/SKILL.md"
+        },
+        "integration branch and worktrees": {
+          "kind": "controller",
+          "target": "assigned checkout and authorized integration operations"
+        },
+        "tdd": {
+          "kind": "required",
+          "target": "skills/engineering/tdd/SKILL.md"
+        }
+      },
+      "sha256": "7a22dd2e60b8fcece478ced9d2533582adf3520d695acd3ab715341535c9e56d"
+    },
+    "skills/engineering/improve-codebase-architecture/HTML-REPORT.md": {
+      "effective_sha256": "786b747ef1737961d943828ad8c949aa4b329be93c198ffc4b89ec9c6c7b40cf",
+      "reason": "Use a standalone HTML/CSS/SVG scaffold with no remote rendering dependency.",
+      "references": {
+        "/codebase-design": {
+          "kind": "required",
+          "target": "skills/engineering/codebase-design/SKILL.md"
+        },
+        "Tailwind and Mermaid": {
+          "kind": "controller",
+          "target": "inline CSS and SVG"
+        }
+      },
+      "sha256": "581e8bb5a521e46bbda8ca7e19b15948bed882187108092ebb90c62513b77528"
+    },
+    "skills/engineering/improve-codebase-architecture/SKILL.md": {
+      "effective_sha256": "68345090ac96e1595c9cef05f926e073d0003b6a9e18493c42dc635a343404ea",
+      "reason": "Use local resources, offline diagrams and approved architecture proposals.",
+      "references": {
+        "<tmpdir>/architecture-review-<timestamp>.html": {
+          "kind": "project",
+          "target": "local architecture report"
+        },
+        "GLOSSARY.md": {
+          "kind": "project",
+          "target": "GLOSSARY.md"
+        },
+        "HTML-REPORT.md": {
+          "kind": "required",
+          "target": "skills/engineering/improve-codebase-architecture/HTML-REPORT.md"
+        },
+        "Tailwind and Mermaid": {
+          "kind": "controller",
+          "target": "inline CSS and SVG"
+        },
+        "When a candidate is selected": {
+          "kind": "conditional",
+          "target": "skills/productivity/grilling/SKILL.md"
+        },
+        "When a term or ADR needs a proposal": {
+          "kind": "conditional",
+          "target": "skills/engineering/domain-modeling/SKILL.md"
+        },
+        "actors": {
+          "kind": "controller",
+          "target": "Main and approved Dispatch assignments"
+        },
+        "codebase-design": {
+          "kind": "required",
+          "target": "skills/engineering/codebase-design/SKILL.md"
+        },
+        "docs/adr/": {
+          "kind": "project",
+          "target": "docs/adr/"
+        }
+      },
+      "sha256": "552240a5ab5cec6b67c15dd1ad6e9f6962b1bca6ce870059a8c2713760c20392"
+    },
+    "skills/engineering/pr/CREDITS.md": {
+      "references": {
+        "https://github.com/dexhorthy": {
+          "kind": "citation",
+          "target": "https://github.com/dexhorthy"
+        },
+        "https://github.com/humanlayer/humanlayer": {
+          "kind": "citation",
+          "target": "https://github.com/humanlayer/humanlayer"
+        }
+      },
+      "sha256": "a7a087127665d7298a72280ef6e19c41ad8404523712a788c8dc3ab414bc2497"
+    },
+    "skills/engineering/pr/SKILL.md": {
+      "references": {
+        "GLOSSARY.md": {
+          "kind": "project",
+          "target": "GLOSSARY.md"
+        },
+        "call trees and diffs": {
+          "kind": "example",
+          "target": "PR presentation examples"
+        },
+        "credits": {
+          "kind": "required",
+          "target": "skills/engineering/pr/CREDITS.md"
+        },
+        "show-me": {
+          "kind": "citation",
+          "target": "https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md"
+        }
+      },
+      "sha256": "ab63f1cf78647389edcd386c9427c5dfca27ed2836930c24773ffee834c19bcd"
+    },
+    "skills/engineering/retro/SKILL.md": {
+      "effective_sha256": "49f457eb6af4c649c90dcf853ff103e4ee0bd2e6e0a32663db59d8d2e26fcbea",
+      "reason": "Limit evidence to the bound session and return suggestions for selection.",
+      "references": {
+        "AGENTS.md": {
+          "kind": "project",
+          "target": "AGENTS.md"
+        },
+        "CLAUDE.md": {
+          "kind": "project",
+          "target": "CLAUDE.md"
+        },
+        "CODING_STANDARDS.md": {
+          "kind": "project",
+          "target": "CODING_STANDARDS.md"
+        },
+        "package.json": {
+          "kind": "project",
+          "target": "package.json"
+        },
+        "session logs": {
+          "kind": "project",
+          "target": "primary evidence of the verified conversation"
+        },
+        "writing-for-agents": {
+          "kind": "required",
+          "target": "skills/productivity/writing-for-agents/SKILL.md"
+        }
+      },
+      "sha256": "33fbc28568e3146f20fd908b12998bc0ab30aa4f4c87288199a40793efa94696"
+    },
+    "skills/engineering/tdd/SKILL.md": {
+      "effective_sha256": "9ec3284a0cc1aef268c56d59bfc5ef1950e6abda6927ab7e3598c6a555de1086",
+      "reason": "Resolve the conditional seam-design reference locally.",
+      "references": {
+        "GLOSSARY.md": {
+          "kind": "project",
+          "target": "GLOSSARY.md"
+        },
+        "When the test interface is in question": {
+          "kind": "conditional",
+          "target": "skills/engineering/codebase-design/SKILL.md"
+        },
+        "code-review": {
+          "kind": "concept",
+          "target": "subsequent review stage"
+        },
+        "mocking.md": {
+          "kind": "required",
+          "target": "skills/engineering/tdd/mocking.md"
+        },
+        "tests.md": {
+          "kind": "required",
+          "target": "skills/engineering/tdd/tests.md"
+        }
+      },
+      "sha256": "5505d25bbaa8fc14a79e4d20163936958992a2995b7f1dd1d6197edc9ed722e0"
+    },
+    "skills/engineering/tdd/mocking.md": {
+      "references": {},
+      "sha256": "3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef"
+    },
+    "skills/engineering/tdd/tests.md": {
+      "references": {},
+      "sha256": "859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a"
+    },
+    "skills/engineering/to-spec/SKILL.md": {
+      "effective_sha256": "b857e430a8657a444399c131bfdb61148f55f492c04eebb0c73737595571be14",
+      "reason": "Use the verified planning context and return a spec proposal to P.",
+      "references": {
+        "/setup-matt-pocock-skills": {
+          "kind": "controller",
+          "target": "Left Undone tracker"
+        },
+        "domain glossary and ADRs": {
+          "kind": "project",
+          "target": "reviewed project language and decisions"
+        },
+        "issue tracker publication": {
+          "kind": "controller",
+          "target": "P proposal and revision approval"
+        }
+      },
+      "sha256": "43ad9cf318e5e7d3d1fa360253a37021796dc87a0c2e595ad262661a10f85088"
+    },
+    "skills/engineering/to-tickets/SKILL.md": {
+      "effective_sha256": "e2abd10397261f804af0f624d6216f5441fd641fc06fef51e2f75f11e8397744",
+      "reason": "Publish approved ticket revisions through P and preserve explicit blocking edges.",
+      "references": {
+        "/setup-matt-pocock-skills": {
+          "kind": "controller",
+          "target": "Left Undone tracker"
+        },
+        "issue number or URL": {
+          "kind": "project",
+          "target": "spec supplied for this operation"
+        },
+        "issue tracker publication": {
+          "kind": "controller",
+          "target": "P proposal and revision approval"
+        },
+        "local ticket template": {
+          "kind": "controller",
+          "target": "P ticket draft and blocking edges"
+        }
+      },
+      "sha256": "56ec23c5b2782785d4e65bff9e315b6d3aeb4ef977c174a219e99489fada1995"
+    },
+    "skills/productivity/grilling/SKILL.md": {
+      "effective_sha256": "817e39ec73bc145925d423ebd2c989057fb9e20983e724e0d442937f14d18a71",
+      "reason": "Use the authorized project context for fact finding.",
+      "references": {
+        "actors": {
+          "kind": "controller",
+          "target": "Main and approved Dispatch assignments"
+        }
+      },
+      "sha256": "befdff1e27a1dfe2a294d5871169ac1afe16d983911daa4f32627514a48c1e15"
+    },
+    "skills/productivity/handoff/SKILL.md": {
+      "effective_sha256": "cfb5ec8b3ef639202d416f6a11d35c8ea536a6e6551a86a89bb5dba3936468cb",
+      "reason": "Keep handoff notes, pins and explicit acceptance with the verified transfer.",
+      "references": {
+        "suggested skills": {
+          "kind": "controller",
+          "target": "pinned action and resource identifiers"
+        },
+        "temporary directory": {
+          "kind": "controller",
+          "target": "handoff note for verified checkpoint"
+        }
+      },
+      "sha256": "4cbb043950dad2ffd3662ff1a5a0b51ae676004b5cae10e3787e8ee7a4ee69d3"
+    },
+    "skills/productivity/teach/GLOSSARY-FORMAT.md": {
+      "references": {
+        "GLOSSARY.md": {
+          "kind": "project",
+          "target": "GLOSSARY.md"
+        }
+      },
+      "sha256": "9b99859ec28437668130d8f2ce5a342938970f8a1ed4fd38c3eab4f4b5fff210"
+    },
+    "skills/productivity/teach/LEARNING-RECORD-FORMAT.md": {
+      "references": {
+        "./learning-records/": {
+          "kind": "project",
+          "target": "./learning-records/"
+        },
+        "GLOSSARY.md": {
+          "kind": "project",
+          "target": "GLOSSARY.md"
+        },
+        "MISSION.md": {
+          "kind": "project",
+          "target": "MISSION.md"
+        }
+      },
+      "sha256": "701fa34b6748aa89e6c960ffb815257f481a7d77fb2900f9028f7edf3fdd6052"
+    },
+    "skills/productivity/teach/MISSION-FORMAT.md": {
+      "references": {
+        "MISSION.md": {
+          "kind": "project",
+          "target": "MISSION.md"
+        }
+      },
+      "sha256": "8cacbb3c0644d3ae0ea4965564797099401a6930a23f7cf462918576587f2418"
+    },
+    "skills/productivity/teach/RESOURCES-FORMAT.md": {
+      "references": {
+        "./SKILL.md": {
+          "kind": "required",
+          "target": "skills/productivity/teach/SKILL.md"
+        },
+        "RESOURCES.md": {
+          "kind": "project",
+          "target": "RESOURCES.md"
+        },
+        "https://example.com": {
+          "kind": "example",
+          "target": "https://example.com"
+        },
+        "https://reddit.com/r/weightroom": {
+          "kind": "example",
+          "target": "https://reddit.com/r/weightroom"
+        }
+      },
+      "sha256": "e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec"
+    },
+    "skills/productivity/teach/SKILL.md": {
+      "effective_sha256": "d3bb059382afd4a804aac248f7a5b6805755f77386fe67359eb8f255fa78f050",
+      "reason": "Use the configured course workspace and render teaching material offline.",
+      "references": {
+        "#assets": {
+          "kind": "anchor",
+          "target": "#assets"
+        },
+        "./LEARNING-RECORD-FORMAT.md": {
+          "kind": "required",
+          "target": "skills/productivity/teach/LEARNING-RECORD-FORMAT.md"
+        },
+        "./MISSION-FORMAT.md": {
+          "kind": "required",
+          "target": "skills/productivity/teach/MISSION-FORMAT.md"
+        },
+        "./RESOURCES-FORMAT.md": {
+          "kind": "required",
+          "target": "skills/productivity/teach/RESOURCES-FORMAT.md"
+        },
+        "./assets/": {
+          "kind": "project",
+          "target": "./assets/"
+        },
+        "./assets/*": {
+          "kind": "project",
+          "target": "./assets/*"
+        },
+        "./learning-records/*.md": {
+          "kind": "project",
+          "target": "./learning-records/*.md"
+        },
+        "./lessons/": {
+          "kind": "project",
+          "target": "./lessons/"
+        },
+        "./lessons/*.html": {
+          "kind": "project",
+          "target": "./lessons/*.html"
+        },
+        "./reference/*.html": {
+          "kind": "project",
+          "target": "./reference/*.html"
+        },
+        "MISSION.md": {
+          "kind": "project",
+          "target": "MISSION.md"
+        },
+        "NOTES.md": {
+          "kind": "project",
+          "target": "NOTES.md"
+        },
+        "RESOURCES.md": {
+          "kind": "project",
+          "target": "RESOURCES.md"
+        },
+        "When drafting a glossary": {
+          "kind": "conditional",
+          "target": "skills/productivity/teach/GLOSSARY-FORMAT.md"
+        },
+        "lesson workspace": {
+          "kind": "controller",
+          "target": "configured education destination"
+        },
+        "primary sources and communities": {
+          "kind": "citation",
+          "target": "references selected for the course"
+        }
+      },
+      "sha256": "550482c2d674b085c9043b87bfdc14a8f2ec453c736119e7fcbb1e9332bffeba"
+    },
+    "skills/productivity/writing-for-agents/SKILL-MECHANICS.md": {
+      "references": {
+        "SKILL.md": {
+          "kind": "required",
+          "target": "skills/productivity/writing-for-agents/SKILL.md"
+        }
+      },
+      "sha256": "c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059"
+    },
+    "skills/productivity/writing-for-agents/SKILL.md": {
+      "references": {
+        "AGENTS.md": {
+          "kind": "project",
+          "target": "AGENTS.md"
+        },
+        "CLAUDE.md": {
+          "kind": "project",
+          "target": "CLAUDE.md"
+        },
+        "SKILL-MECHANICS.md": {
+          "kind": "conditional",
+          "target": "skills/productivity/writing-for-agents/SKILL-MECHANICS.md"
+        },
+        "hand-off or a subagent dispatch": {
+          "kind": "concept",
+          "target": "example of a context boundary"
+        },
+        "package.json": {
+          "kind": "project",
+          "target": "package.json"
+        }
+      },
+      "sha256": "551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a"
+    }
+  },
+  "internal": {
+    "handoff": "skills/productivity/handoff/SKILL.md"
+  },
+  "schema_version": 1
+}

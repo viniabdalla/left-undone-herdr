@@ -155,7 +155,8 @@ def build_layout(items,width,height,page,subtitle,status,notice,picker=False,cur
         labels.append((language_button(), ('key','9')))
         if items:labels.append((tr('[Open]'),('open',None)))
     else:
-        if selected:labels.extend([(tr('[0 Dispatch {0}]').format(selected),('key','0')),(tr('[P Dispatch plan {0}]').format(selected),('key','P'))])
+        if selected:labels.append((tr('[0 Dispatch {0}]').format(selected),('key','0')))
+        labels.append((tr('[P Dispatch plan {0}]').format(selected) if selected else tr('[P Plan]'),('key','P')))
         if selected:labels.extend([(tr('[1 Send {0}]').format(selected),('key','1')),(tr('[2 Mark complete {0}]').format(selected),('key','2'))])
         if dispatch_reports:labels.append((tr('[R Dispatch reports]'), ('key','R')))
         labels.append((language_button(), ('key','9')))
@@ -164,7 +165,7 @@ def build_layout(items,width,height,page,subtitle,status,notice,picker=False,cur
     packed,button_rows=buttons(labels,usable)
     nav,nav_rows=buttons([('[<]',('prev',None)),('[>]',('next',None)),(tr('[Close]'),('close',None))],usable) if picker else ([],0)
     if not picker and height - button_rows - nav_rows < 6:
-        labels = [(f'[{action[1]}]' if action[1] in ('1','2','3','4','5','R','V','M') else label, action)
+        labels = [(f'[{action[1]}]' if action[1] in ('1','2','3','4','5','P','R','V','M') else label, action)
                   for label,action in labels]
         packed,button_rows=buttons(labels,usable)
     # Compact status/notice before sacrificing the list or its action buttons.
@@ -214,7 +215,7 @@ def panel_layout(items,width,height,page,subtitle,status,notice,newest_first=Tru
     return layout
 
 
-def confirmation_layout(width,height,count,title,question,confirm_label):
+def confirmation_layout(width,height,count,title,question,confirm_label,*,extra_controls=()):
     layout=Layout(width,height);usable=max(1,width-1)
     if width<18 or height<12:
         layout.add(0,0,tr('Enlarge the panel'))
@@ -223,7 +224,7 @@ def confirmation_layout(width,height,count,title,question,confirm_label):
     layout.add(0,0,title,'title')
     layout.add(1,0,f'{count} '+('item' if count==1 else tr('items')))
     labels=[(confirm_label,('key','1')),
-            (tr('[2 Cancel]'),('key','2'))]
+            (tr('[2 Cancel]'),('key','2')),*extra_controls]
     packed,rows=buttons(labels,usable)
     for y,line in enumerate(bounded_lines(question,usable,height-rows-4),3):
         layout.add(y,0,line)
@@ -414,7 +415,8 @@ def readable_panel_layout(items,width,height,page,project,status,notice,newest_f
     layout=Layout(width,height);usable=width-1
     selected=0 if history else sum(bool(i.get('selected')) for i in items)
     labels=[]
-    if selected:labels.extend([(tr('[0 Dispatch {0}]').format(selected),('key','0')),(tr('[P Dispatch plan {0}]').format(selected),('key','P'))])
+    if selected:labels.append((tr('[0 Dispatch {0}]').format(selected),('key','0')))
+    labels.append((tr('[P Dispatch plan {0}]').format(selected) if selected else tr('[P Plan]'),('key','P')))
     if selected:labels.extend([(tr('[1 Send {0}]').format(selected),('key','1')),(tr('[2 Mark complete {0}]').format(selected),('key','2'))])
     labels.extend([(tr('[3 Export]'),('key','3')),(tr('[4 Import]'),('key','4')),(tr('[5 Collect]'),('key','5')),(tr('[V Review]'),('key','V'))])
     labels.append((tr('[H Handoff + new]'),('key','H')))
@@ -428,6 +430,10 @@ def readable_panel_layout(items,width,height,page,project,status,notice,newest_f
     unknown=sum(creation_date(i) is None for i in items)
     footer=control_rows+2+(1 if unknown else 0)
     room=height-footer-start
+    if room<3 and not history and labels:
+        controls,control_rows=buttons([(f'[{action[1]}]',action) for _,action in labels],usable)
+        footer=control_rows+2+(1 if unknown else 0)
+        room=height-footer-start
     if room<3:
         layout.add(0,0,tr('Enlarge the panel'));layout.add(height-1,0,tr('[Close]'),action=('close',None));return layout
     ordered=sort_items(items,newest_first)

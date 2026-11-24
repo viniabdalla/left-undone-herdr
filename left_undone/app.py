@@ -20,6 +20,7 @@ from .projects import project_store
 from .curation import Curator,CuratedStore,RULES as CURATOR_RULES
 from .turn_review import TURN_RULES, assess, recent_reports
 from .collection_request import wait_for_collection
+from . import notifications
 
 
 def state_root():
@@ -28,9 +29,20 @@ def state_root():
     return root
 
 
-def atomic_json(path,data):
+def atomic_json(path,data,*,durable=False):
     tmp=path.with_suffix('.tmp.'+str(os.getpid()))
-    tmp.write_text(json.dumps(data));tmp.replace(path)
+    with tmp.open('w') as output:
+        json.dump(data,output)
+        if durable:
+            output.flush()
+            os.fsync(output.fileno())
+    tmp.replace(path)
+    if durable:
+        directory=os.open(path.parent,os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
 
 def panel_process_alive(pane, binding_file):
@@ -171,6 +183,10 @@ def collect(binding,root):
             model=Analyzer(binding,rules=CURATOR_RULES)
             delivery_model=Analyzer(binding,rules=TURN_RULES)
             curator=Curator(view, lambda context: assess(delivery_model.request, context, curate=model.request))
+        def review_dispatch(event):
+            verify(binding)
+            curator.review_event(event)
+        unavailable_reason = None if curator else 'No project is associated with this conversation'
         db=(CuratedStore if curator else Store)(root/'state.db',binding.key)
         collector=Collector(db,binding.history,binding.kind,Analyzer(binding),curator.review if curator else None, session_id=binding.session)
         status=root/(binding.key+'.status.json')
@@ -180,6 +196,9 @@ def collect(binding,root):
             while True:
                 try:
                     request.unlink(missing_ok=True)
+                    notifications.drain(root, db.conn, owner=binding.key,
+                                        review_event=review_dispatch if curator else None,
+                                        curation_unavailable=unavailable_reason)
                     verify(binding)
                     atomic_json(status,{'message':tr('Collecting…')})
                     collector.poll()
@@ -206,19 +225,36 @@ def collect(binding,root):
 def main():
     load_language(preference_root())
     os.umask(0o077)
-    if sys.argv[1:2] in (['dispatch'], ['dispatch-worker'], ['dispatch-report'], ['dispatch-verdict']):
+    if sys.argv[1:2] == ['methods']:
+        from . import methods
+        parser = argparse.ArgumentParser(prog='left-undone methods')
+        commands = parser.add_subparsers(dest='operation', required=True)
+        show = commands.add_parser('show', help='Inspect the installed method and its provenance')
+        show.add_argument('action')
+        show.add_argument('--state', type=Path, default=preference_root())
+        args = parser.parse_args(sys.argv[2:])
+        try:
+            print(json.dumps(methods.show(args.state, args.action), ensure_ascii=False, indent=2))
+            return
+        except (OSError, ValueError) as error:
+            parser.exit(1, f'Left Undone: {error}\n')
+    if sys.argv[1:2] in (['dispatch'], ['dispatch-worker'], ['dispatch-register'], ['dispatch-report'], ['dispatch-verdict']):
         from . import dispatch
         try:
             return dispatch.main(sys.argv[1], sys.argv[2:])
         except (OSError, RuntimeError, ValueError, KeyError, sqlite3.Error, subprocess.SubprocessError) as error:
             sys.exit('Left Undone: '+str(error))
-    parser=argparse.ArgumentParser(description=tr('Left Undone for Herdr'))
+    parser=argparse.ArgumentParser(description=tr('Left Undone for Herdr'),
+                                   epilog='left-undone methods show ACTION [--state DIR]')
     parser.add_argument('command',nargs='?',choices=['list','open','pick','panel','collect','export','import','items','recover','changes','review','agents','renew'],
                         help=tr('With no command, choose a Herdr conversation'))
     parser.add_argument('--pane');parser.add_argument('--session');parser.add_argument('--binding',default=os.environ.get('LEFT_UNDONE_BINDING'))
     parser.add_argument('--file',type=Path)
     parser.add_argument('--id', dest='import_ids', action='append', metavar='TASK_ID',
                         help='Import this project task (repeat for multiple tasks).')
+    parser.add_argument('--target-kind',choices=('codex','claude'))
+    parser.add_argument('--target-account',help='Canonical account directory for the successor')
+    parser.add_argument('--recover-main',action='store_true',help='Inspect and authorize missing-Main recovery')
     parser.add_argument('--confirm-source',help=argparse.SUPPRESS)
     parser.add_argument('--marker',help=tr('Fresh commentary marker used to recover the Codex session'))
     parser.add_argument('--project',type=Path,help=tr('Link this conversation explicitly to the project (open --pane --session)'))
@@ -303,7 +339,8 @@ def main():
         if args.command=='renew':
             from .renewal import ConfirmationRequired, run
             try:
-                run(root,binding,args.confirm_source)
+                run(root,binding,args.confirm_source,target_kind=args.target_kind,
+                    target_account=args.target_account,recover_main=args.recover_main)
             except ConfirmationRequired as error:
                 print(error,file=sys.stderr)
                 sys.exit(3)
@@ -335,6 +372,8 @@ def main():
             try:
                 if args.command=='agents':
                     from .agents import monitor
+                    from .renewal import panel_successor
+                    binding=panel_successor(root,binding,db.conn) or binding
                     verify(binding)
                     curses.wrapper(monitor,binding,db)
                 elif args.command=='items':print(json.dumps(db.items(),ensure_ascii=False,indent=2))

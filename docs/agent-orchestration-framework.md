@@ -3,56 +3,50 @@
 > Framework for running coding agents as a team managed by a human CEO.
 > Two orchestration modes (single dispatch, team), the message formats between roles, and the handoff models for workers and orchestrators.
 > Every structure comes from a real-world practice (origin in parentheses). Anything without a direct source is marked **(adaptation)**.
-> Section 10 has the prompt to install it in a separate worktree of Left Undone for testing; it is superseded by docs/specs/orchestration-loop.md and kept as history.
-> Skills map and the decision to adopt Matt Pocock's skills: see section 0 and ADR 0001. Spec: docs/specs/orchestration-loop.md.
+> Sections 0–9 describe the method and its proposed application in Left Undone. The [operational spec](specs/orchestration-loop.md) describes current behavior and future code guarantees.
+> Section 10 preserves the historical install prompt. The durable handoff records the provenance of the working copy brought from Oma Office and summarizes the LU audit. [Framework bibliography (§11)](#11-sources) · [Handoff and provenance](handoffs/2026-11-23-left-undone-bundled-methods.md) · [Optional local evidence: original framework copy](evidence/agent-orchestration-framework-oma-office.md).
 
-<!-- Saved verbatim-in-substance from the copy Vini pasted into the Claude session on 2026-11-22 (original: Windows Downloads/agent-orchestration-framework (1).md). -->
+<!-- This framework originated in the copy Vini pasted into the Claude session on 2026-11-22 (Windows Downloads/agent-orchestration-framework (1).md). -->
 
 ---
 
 ## 0. Skills map
 
-Decision: [ADR 0001](adr/0001-adopt-matt-pocock-skills.md). Spec: [orchestration-loop](specs/orchestration-loop.md). Terms: [GLOSSARY.md](../GLOSSARY.md).
-Matt Pocock's skills (`mattpocock-skills` plugin) replace or complete parts of this framework. Each section below carries a status line.
+[ADR 0002](adr/0002-bundle-method-and-transfer-responsibility.md) records the decision to ship the eight routines and their resources. [ADR 0001](adr/0001-adopt-matt-pocock-skills.md) records the earlier external plugin and fallback approach. The [spec](specs/orchestration-loop.md) gives each action's trigger, output and proposed controls. Terms are in the [glossary](../GLOSSARY.md).
 
-| Framework section | Status | Skill / what stays |
-|---|---|---|
-| Header / intro | Kept | Note pointing to ADR 0001 and the spec |
-| 1. Principles | Kept | Verify-before-send kept; "size tickets to one context" applied through `mattpocock-skills:to-tickets` |
-| 2. Roles | Kept | Link to `GLOSSARY.md`; Reviewer uses `mattpocock-skills:code-review` |
-| 3. Mode A — Single dispatch | Partly | Flow kept; `mattpocock-skills:grilling`, `mattpocock-skills:to-tickets`, `mattpocock-skills:tdd`, `mattpocock-skills:code-review` |
-| 4. Mode B — Team | Partly | `mattpocock-skills:to-spec`, `mattpocock-skills:to-tickets`, `mattpocock-skills:grilling`, `mattpocock-skills:code-review`, `mattpocock-skills:retro`; kept: worktree isolation, stalled workers |
-| 5.1 TICKET SPEC | Partly | `mattpocock-skills:to-tickets` content; kept: Intent, Do-NOT-touch, Admin & logistics, Command & signal |
-| 5.2 BACK BRIEF | Kept | — |
-| 5.3 CHANGE ORDER | Kept | — |
-| 5.4 BLOCKER (SBAR) | Kept | — |
-| 5.5 DONE REPORT | Partly | `mattpocock-skills:pr` gives Summary, before/after Evidence, Merge Danger; kept: evidence per acceptance check |
-| 5.6 DECISION | Partly | `mattpocock-skills:grilling` gives numbered questions with a recommended answer; kept: the DECISION message and the one-letter test |
-| 5.7 REVIEW | Partly | `mattpocock-skills:code-review`; kept: Done / Not done verdict with cited evidence |
-| 6. Handoff note (I-PASS) | Partly | `mattpocock-skills:handoff`; kept: Severity, Synthesis by receiver |
-| 7. Handoff model — worker | Partly | Step 3 uses `mattpocock-skills:handoff`; rest kept |
-| 8. Handoff model — orchestrator | Kept | Step 2 written with `mattpocock-skills:handoff`; freeze / unfreeze are phase 2 |
-| 9. Checklists | Partly | `mattpocock-skills:to-tickets`, `mattpocock-skills:grilling`, `mattpocock-skills:code-review`, `mattpocock-skills:handoff` |
-| 10. Install prompt | Superseded | By the spec; kept as history |
-| 11. Sources | Kept | — |
+| Bundled action | Application in the framework |
+|---|---|
+| `grill-with-docs` | Sections 3–5.6 use `grilling` for decisions and `domain-modeling` for agreed terms and ADRs. |
+| `to-spec` | Section 4 uses the spec format for agreed product behavior and test seams. |
+| `to-tickets` | Sections 3–5.1 and 9 use vertical slices and dependencies, retaining the five-paragraph order and Commander's Intent. |
+| `implement-spec` | Sections 3–5 use approved dependencies, bounded dispatch, back brief, TDD at named seams, change orders and SBAR blockers. |
+| `code-review` | Sections 3–5.7 and 9 use Standards and Spec. The Main's verdict cites evidence per criterion. |
+| `retro` | Team review can lead to a retro based on evidence from the selected run, using the `writing-for-agents` guide for proposed improvements. |
+| `improve-codebase-architecture` | An architecture request can enter directly and produce a local HTML report with `codebase-design` vocabulary. The CEO selects the candidate for follow-up. |
+| `teach` | A learning request can enter directly and produce a mission, lesson, exercise and learning record under the destination policy. |
+
+The auxiliary `pr` format informs report evidence and risk (§5.5). The auxiliary `handoff` guidance helps write the I-PASS note (§6). The worker and Main protocols (§§7–8) derive their transfer steps from the original practices in §11. The app will resolve resources by action, including when a conversation already has a spec or ticket.
+
+Agents write briefs, assess understanding, resolve questions and judge evidence. In the proposed workflow, the controller enforces binding, authorship, ownership, order, revisions and effects. The [handoff matrices](specs/orchestration-loop.md#proposed-handoff-protocols) pair each stage with a guarantee, failure and verification.
+
+---
 
 ## 1. Principles
 
-> **Kept** — verify-before-send stays (ADR 0001); "size tickets to one context" is applied through `mattpocock-skills:to-tickets`.
+> Size tickets to one fresh context using `to-tickets`. Binding verification before sending remains a code responsibility.
 
 - **State lives in artifacts, not in heads.** If it's not in git, in the ticket record, or in a written report, treat it as missing. (FAA position relief: major problems occur with heavy reliance on memory)
 - **The best handoff is no handoff.** Size tickets to fit one context. Handoffs are the fallback.
 - **The coordinator doesn't execute.** The orchestrator plans, briefs, assigns and reviews; workers implement. (Google SRE / PagerDuty incident commander)
 - **Completion needs evidence.** A status or a claim doesn't prove done.
 - **Verify before every send; never resend automatically.** An uncertain delivery stays visible for a human. (Left Undone engine rule, unchanged.)
-  - **Kept** — not covered by Matt's skills (ADR 0001).
 - **The human gets decisions, not questions.** Plain language, options, a recommendation. (Completed Staff Work)
 
 ---
 
 ## 2. Roles
 
-> **Partly**: the Reviewer role uses `mattpocock-skills:code-review`; kept here: all roles. Terms are defined in `GLOSSARY.md`.
+> The Reviewer uses the two axes of `code-review`. The current Main owns the formal verdict.
 
 | Role | Who | Does | Doesn't |
 |---|---|---|---|
@@ -74,7 +68,7 @@ It escalates to the CEO only: product behavior, money, access/credentials, irrev
 
 ## 3. Orchestration mode A — Single dispatch
 
-> **Partly**: flow kept; questions to the CEO use `mattpocock-skills:grilling`, the ticket format comes from `mattpocock-skills:to-tickets`, execution follows `mattpocock-skills:tdd`, review uses `mattpocock-skills:code-review`.
+> Proposed LU flow. Enter using the applicable action and existing artifacts. A valid verdict closes a dispatched objective.
 
 One ticket, one worker. Also covers Together (several tasks, one worker).
 
@@ -98,7 +92,7 @@ CEO selects task(s)
 
 ## 4. Orchestration mode B — Team
 
-> **Partly**: `mattpocock-skills:to-spec` writes the spec, `mattpocock-skills:to-tickets` splits it into tickets with dependencies, `mattpocock-skills:grilling` batches decisions, `mattpocock-skills:code-review` serves the fresh reviewer, and the final integration step adds `mattpocock-skills:retro`; kept here: worktree isolation and stalled-worker handling (phase 2, engine).
+> Proposed LU flow. Spec, tickets, decisions, execution, review and retro can start from their corresponding artifacts. Worktree automation and stalled-worker handling are framework guidance outside the LU ticket plan.
 
 Several tickets, several workers, possibly in parallel.
 
@@ -109,14 +103,14 @@ CEO selects tasks
   → For each independent ticket: TICKET SPEC → dispatch (parallel)
   → Dependent tickets wait for the accepted result of their dependency
   → Each worker: BACK BRIEF → work → BLOCKER / DONE REPORT
-  → Each result: REVIEW (fresh reviewer recommended) → Done / Not done
+  → Each result: REVIEW (5.7) → Main verdict (Done / Not done)
   → Orchestrator: integrates, reports progress to the CEO in plain language
 ```
 
 - **Isolation:** one worktree + branch per ticket is the target (feature-branch practice; Claude Code `.claude/worktrees/`). Until the engine supports it: parallel tickets in the same worktree are allowed only when their allowed files don't overlap **(adaptation)**.
-- **Fresh reviewer:** a session that didn't write the spec or the code checks the result (independent code review).
+- **Review:** every delivery is assessed on Spec and Standards, with the Main responsible for the final verdict. Use fresh independent review according to risk, including identity, data, migrations and handoffs; the Main may review simple adjustments directly. See the [approved review policy](specs/orchestration-loop.md#approved-review-policy). Runtime enforcement remains future work.
 - **Batch decisions:** non-urgent CEO decisions go out together; only blocked tickets wait; others continue.
-- **Stalled:** a running ticket with no activity for N minutes is marked stalled, with no automatic action **(adaptation of a watchdog timer; Herdr Watchdog uses 20 min)**.
+- **Stalled (historical framework guidance):** mark inactivity for review without automatic action. Watchdog operations belong to their own project scope.
 
 ---
 
@@ -124,7 +118,7 @@ CEO selects tasks
 
 ### 5.1 TICKET SPEC — orchestrator → worker (five-paragraph order, SMEAC + Commander's Intent)
 
-> **Partly**: `mattpocock-skills:to-tickets` supplies what to build, blocked by and acceptance criteria, and `mattpocock-skills:tdd` the test seams; kept here: Intent, Do-NOT-touch, Admin & logistics, Command & signal.
+> Use `to-tickets` for the result, dependencies and criteria, and `tdd` for test seams. Keep intent, scope and logistics in the brief.
 
 ```markdown
 # TICKET <id>: <title>
@@ -145,7 +139,7 @@ Report language: <CEO's language, plain words>.
 
 ### 5.2 BACK BRIEF — worker → orchestrator, before any change (military back brief)
 
-> **Kept** — not covered by Matt's skills (ADR 0001).
+> The worker confirms the brief before editing.
 
 ```markdown
 BACK BRIEF — ticket <id>
@@ -157,7 +151,7 @@ Unclear: <none | items → send BLOCKER instead of guessing>
 
 ### 5.3 CHANGE ORDER — orchestrator → worker, after dispatch (FRAGORD)
 
-> **Kept** — not covered by Matt's skills (ADR 0001).
+> The Main issues an additive change order.
 
 ```markdown
 CHANGE ORDER — ticket <id>
@@ -170,7 +164,7 @@ The original spec is never edited in place; changes are additive.
 
 ### 5.4 BLOCKER — worker → orchestrator (SBAR)
 
-> **Kept** — not covered by Matt's skills (ADR 0001).
+> The worker reports a blocking condition and a recommended action.
 
 ```markdown
 BLOCKER — ticket <id>
@@ -182,7 +176,7 @@ R: <what I recommend / need; options A/B if any>
 
 ### 5.5 DONE REPORT — worker → orchestrator
 
-> **Partly**: `mattpocock-skills:pr` gives Summary, before/after Evidence and Merge Danger; kept here: evidence per acceptance check. This text stays as the fallback when the skill is not available.
+> The auxiliary `pr` reference supplies summary, before/after evidence and merge risk. The report lists proof per criterion and goes to the Main for review.
 
 ```markdown
 DONE — ticket <id>
@@ -195,7 +189,7 @@ Files changed: <list>
 
 ### 5.6 DECISION — orchestrator → CEO (Completed Staff Work)
 
-> **Partly**: `mattpocock-skills:grilling` gives numbered questions with a recommended answer; kept here: the DECISION message and the one-letter test. This text stays as the fallback when the skill is not available.
+> `grilling` supplies numbered questions with recommendations.
 
 ```markdown
 DECISION <n> — <short title>   (blocks: ticket <id> | nothing)
@@ -211,11 +205,13 @@ Test before sending: "If I were the CEO, could I just answer one letter?" If not
 
 ### 5.7 REVIEW — reviewer → record
 
-> **Partly**: `mattpocock-skills:code-review` (standards and spec axes); kept here: the Done / Not done verdict with evidence cited per criterion.
+> Assess Standards and Spec separately against the pinned base, contract and result. The Main records the verdict with observed evidence per criterion.
 
 ```markdown
 REVIEW — ticket <id>: DONE | NOT DONE
-Checked: <each acceptance check → evidence observed by the reviewer>
+Standards: <rule and observed evidence>
+Spec: <each acceptance check → observed evidence>
+Revision: <base, commits, contract and result>
 Reason (if NOT DONE): <what is missing>
 ```
 
@@ -223,7 +219,7 @@ Reason (if NOT DONE): <what is missing>
 
 ## 6. Handoff note format (I-PASS)
 
-> **Partly**: `mattpocock-skills:handoff` generates the note; kept here: Severity and Synthesis by receiver.
+> Use the auxiliary `handoff` guidance for the note. The receiver completes the I-PASS synthesis.
 
 Used by any role that hands off. The software mapping of each letter is an **(adaptation)**; the five parts and the severity words are kept.
 
@@ -231,7 +227,9 @@ Used by any role that hands off. The software mapping of each letter is an **(ad
 # HANDOFF — <role> · <conversation / ticket>
 I — Severity: stable | watcher | unstable — <one line why>
 P — Summary: goal, what was done, current state (branch, last commit, tests).
-    Orchestrator only: active tickets with owner and state; pending CEO decisions.
+    Main: active tickets with owner and state, report queue, pending CEO decisions.
+    Worker: ticket and attempt, pending files, authorized commit, test results.
+    Both: references to the contract and evidence.
 A — Action list: next steps, each with owner (successor / worker X / CEO) and order.
 S — Situation & contingency: "If X, then Y." Risks, decisions made + why, dead ends.
 S — Synthesis by receiver: (filled by the successor) own-words summary + questions.
@@ -241,45 +239,37 @@ S — Synthesis by receiver: (filled by the successor) own-words summary + quest
 
 ## 7. Handoff model — worker
 
-> **Partly**: step 3 (the note) uses `mattpocock-skills:handoff`; the other steps are kept.
+Proposed LU protocol for context pressure or a worker that cannot continue. The original framework gives advisory thresholds (~60% warning and ~70% handoff) as an **(adaptation)**. The [worker matrix](specs/orchestration-loop.md#worker-handoff) defines enforcement and acceptance.
 
-1. **Trigger:** context near the limit, or the worker can't continue. Thresholds are an **(adaptation)**: warn ~60%, hand off ~70%.
-2. **Stop cleanly:** finish the current micro-step; no half-edited files; run the tests; commit if the spec allows it, otherwise list the uncommitted files.
-3. **Write the HANDOFF note (6)** and send it with the report.
-4. **Successor preview:** a new worker in the same worktree reads the ticket spec + handoff note + `git status` / `git diff`. (FAA step 1: self-brief from the status information)
-5. **Synthesis:** the successor sends the orchestrator its own-words summary and questions (the "S" of I-PASS). The orchestrator answers, because the old worker is usually gone **(adaptation: in the FAA SOP the outgoing specialist answers)**.
-6. **Assumption:** the successor states "I have taken ticket <id>". The ticket's owner changes only then. (FAA step 3; Google SRE explicit handoff)
-7. The old worker's session is closed.
-
----
+1. **Stop at a safe checkpoint** when the worker needs relief. Record commits if authorized, pending files, tests run or reason for omission, risks and next action in a private I-PASS note tied to the ticket and attempt. Send it to the Main. Origin: original §7 and I-PASS.
+2. **Preview and synthesize.** A fresh successor reads the contract, note, checkpoint, `git status` and `git diff`, then restates the mission and remaining work and asks the Main. The Main answers and confirms or corrects the synthesis. If the old worker is absent, the Main names gaps and verifies the available state. Origin: FAA steps 1–2 and I-PASS. The Main answering in place of the outgoing worker is an **(adaptation)**.
+3. **Accept and change responsibility.** The successor explicitly accepts. LU then activates the next attempt of the same ticket and keeps old reports under their original attempt. The Main confirms the transfer before retiring the old session. Origin: FAA step 3 and Google SRE. The attempt boundary is an **(adaptation)**.
 
 ## 8. Handoff model — orchestrator
 
-> **Kept** — not covered by Matt's skills (ADR 0001). Step 2 (checkpoint) is written with `mattpocock-skills:handoff`; freeze / unfreeze (steps 1 and 9) are phase 2 (engine).
+Proposed LU protocol for `H`, when requested by the CEO or when nearing the Main’s context limit. The [Main matrix](specs/orchestration-loop.md#main-handoff) defines enforcement and acceptance. The current renewal transport supplies receipts and list import. Responsibility transfer requires the following additional steps.
 
-Trigger: the CEO requests it (Left Undone `H`), or context near the limit.
-
-| # | Step | Origin |
+| Step | Application | Origin |
 |---|---|---|
-| 1 | Freeze new dispatches. Running workers continue; their reports keep landing in the record | Kubernetes cordon |
-| 2 | Checkpoint: the outgoing orchestrator writes the HANDOFF note (6), covering situation, objectives/priorities, active tickets + owners, pending decisions, communications (where reports arrive), concerns | ICS transfer-of-command briefing |
-| 3 | Successor preview: the new session reads the note + exported tasks + ticket records + reports, then says "preview done" | FAA step 1 |
-| 4 | Briefing / Q&A: the successor asks; the outgoing orchestrator answers completely | FAA step 2 |
-| 5 | Synthesis: the successor states mission, priorities, active tickets, pending decisions, next actions; the outgoing one confirms or corrects | I-PASS synthesis by receiver |
-| 6 | Explicit transfer: the outgoing one says "You are now the orchestrator"; the successor says "I have assumed the orchestrator role". Only now does the panel rebind | Google SRE; FAA step 3 |
-| 7 | Announce: the ticket records point to the new orchestrator; the CEO is told which session now owns waiting workers | ICS: the transfer time is communicated to all |
-| 8 | Relieved review: the old session gets one last message ("you are relieved; check nothing was left out"), replies, then is closed | FAA step 4 |
-| 9 | Unfreeze dispatches | Kubernetes uncordon |
+| 1. Suspend assignments | Record the transition. Gate new requests and prepared launches. Let active reports arrive and surface already-started launches. | Kubernetes cordon, ICS transfer briefing |
+| 2. Checkpoint | Pin the event position and private I-PASS note with situation, priorities, tickets, owners, report queue, decisions, actions and evidence. | ICS, I-PASS |
+| 3. Preview | The verified successor reads the authorized records with the note and states the revision seen. | FAA step 1 |
+| 4. Dialogue | The successor states questions or that there are none. The outgoing Main answers. | FAA step 2 |
+| 5. Synthesis | The successor restates mission, priorities, tickets, decisions and actions. The outgoing Main validates or requests correction and fresh synthesis. | I-PASS synthesis by receiver |
+| 6. Explicit transfer | The outgoing Main releases. The successor accepts the reviewed scope. Reconcile changes and present material deltas for renewed acceptance. Compare owner, generation and event position and transfer list, panel, monitor, dispatches, reports and review authority together. | FAA step 3, Google SRE, ICS. Transactional reconciliation is an **(adaptation)**. |
+| 7. Announce | Tell the CEO which Main now owns the work, transfer time, running workers and pending items. | ICS transfer-time communication |
+| 8. Final check | The outgoing Main gets one final check and can raise an omission to the successor. Record the response and any correction. | FAA step 4 |
+| 9. Resume | Resume assignments after the check and close the origin after completion. | Kubernetes uncordon, FAA step 4 |
 
-**Crash path** (old session already gone; steps 4, 5-confirm and 8 are impossible): the successor rebuilds from the last checkpoint (handoff note + exported tasks) and replays the records written since (ticket states, reports, closures), lists inconsistencies, and sends the CEO a DECISION only for what it can't resolve. (Write-ahead log: last checkpoint + replay)
+**Recovery (adaptation from write-ahead log replay).** Before transfer, cancellation restores assignment eligibility to the original Main. After transfer, resume under the new owner. If the origin disappeared, reconstruct the checkpoint and events, identify inconsistencies and missing confirmations, and collect synthesis and acceptance from the verified successor. Record the missing release as missing. Under the [approved recovery authority policy](specs/orchestration-loop.md#approved-missing-origin-recovery), present the recovered evidence and gaps to Vini, obtain his explicit authorization, then obtain successor acceptance before transferring responsibility. This remains a future runtime requirement.
 
-**Precautions (FAA):** don't rush or be pressured to rush. Responsibility for the briefing is shared: the outgoing must be complete, and the incoming must be satisfied before assuming.
+The FAA guidance assigns shared responsibility to the outgoing and incoming roles for a complete briefing and satisfactory understanding before assumption.
 
 ---
 
 ## 9. Checklists
 
-> **Partly**: before dispatch use `mattpocock-skills:to-tickets` / `mattpocock-skills:grilling`, before closing `mattpocock-skills:code-review`, before handoff `mattpocock-skills:handoff` plus the kept synthesis.
+> Checklists for the proposed LU workflow. See the spec for controller checks and integrated acceptance.
 
 **Before dispatch (orchestrator)**
 - [ ] All 5 spec headings filled; Intent present; acceptance checks testable
@@ -291,16 +281,25 @@ Trigger: the CEO requests it (Left Undone `H`), or context near the limit.
 - [ ] Every acceptance check has evidence the reviewer observed
 - [ ] Limitations listed; nothing closed on a claim alone
 
-**Before handing off (anyone)**
-- [ ] Tests run, state recorded, files listed or committed
-- [ ] HANDOFF note complete (I-P-A-S)
-- [ ] Successor did synthesis and explicitly assumed
+**For either handoff**
+- [ ] Record the available checkpoint state, files or authorized commits, and test results or reasons for tests omitted.
+- [ ] Record the I-PASS briefing, the verified successor's synthesis and explicit acceptance before the transfer.
+
+**Normal path**
+- [ ] Resolve pending questions and confirm the synthesis. If it needs correction, record and validate the revised synthesis.
+- [ ] For a Main handoff, record explicit outgoing release, reconcile changes and renew acceptance for material changes. Announce the transfer and record the outgoing Main's final check before resuming assignments.
+- [ ] For a worker handoff, have the Main validate the synthesis and activate the next attempt under the same logical ticket after acceptance.
+
+**Recovery path**
+- [ ] Reconstruct the checkpoint from available records and reconcile changes. Identify unresolved gaps and record unavailable steps, including any missing outgoing release or final check.
+- [ ] For a Main handoff with the origin absent, verify authorization under the recovery policy before transferring ownership. The recovery record and successor acceptance document the passage. The [approved policy](specs/orchestration-loop.md#approved-missing-origin-recovery) requires presenting the recovered evidence and gaps, Vini's explicit authorization for this recovery and then successor acceptance before transfer.
+- [ ] For a worker handoff with the origin absent, have the Main verify available evidence, record gaps and validate the successor's synthesis. Activate the next attempt under the same ticket after explicit acceptance.
 
 ---
 
 ## 10. Install prompt — Left Undone, separate worktree, for testing
 
-> Superseded by docs/specs/orchestration-loop.md; kept as history.
+> Historical prompt and test instructions. Current execution scope comes from the [spec](specs/orchestration-loop.md) and [registered plan](plans/2026-11-23-lu-native-plan.md).
 
 Paste in the agent, at the root of the `left-undone-herdr` checkout, with this file at hand.
 
@@ -375,7 +374,7 @@ Final report, in plain words:
 
 ## 11. Sources
 
-> **Kept** — not covered by Matt's skills (ADR 0001).
+> Original framework bibliography.
 
 - FAA JO 7110.65, Appendix A — Transfer of Position Responsibility: https://www.faa.gov/air_traffic/publications/atpubs/atc_html/appendix_a.html
 - FEMA IS-200, Transfer of Command: https://emilms.fema.gov/is_0200c/groups/520.html

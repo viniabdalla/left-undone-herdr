@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from .language import tr
 from .core import validate_audit
+from . import work_state
 
 PLUGIN='left-undone'
 RULES='''Audit the assistant reply and its open promises. Return only {"done":[1-based indices],"add":[strings]}.
@@ -231,8 +232,9 @@ class AgentBusy(RuntimeError):
 
 
 class QueueOffer(RuntimeError):
-    def __init__(self,chosen):
+    def __init__(self,chosen,owner,generation):
         super().__init__(tr('The agent is working. Queue the request?'))
+        self.owner, self.generation = owner, generation
         self.items=tuple((item['id'],item['text']) for item in chosen)
         self.text='\n'.join('You left this undone: '+text for _,text in self.items)
 
@@ -268,26 +270,37 @@ def account_variable(kind, account):
     return name, account
 
 
-def send(binding,text):
+def send(binding,text,*,before_submit=None):
     verify(binding,ready=True)
+    if before_submit is not None:
+        before_submit()
     # Herdr 0.9.1 has no compare-and-send session precondition. Never retry a send.
     return herdr('agent','prompt',binding.pane,text)
 
 
 def send_selected(store,submit):
-    chosen=[i for i in store.items() if i['selected']]
-    if not chosen:return 0
-    try:submit('\n'.join('You left this undone: '+i['text'] for i in chosen))
-    except AgentBusy as error:raise QueueOffer(chosen) from error
-    store.clear_selection([i['id'] for i in chosen])
-    return len(chosen)
+    with work_state.assignment_window(store.conn, store.session):
+        with work_state.transaction(store.conn):
+            generation = work_state.assignment_generation(store.conn, main=store.session)
+            chosen = [i for i in store.items() if i['selected']]
+        if not chosen:
+            return 0
+        try:
+            submit('\n'.join('You left this undone: '+i['text'] for i in chosen))
+        except AgentBusy as error:
+            raise QueueOffer(chosen, store.session, generation) from error
+        store.clear_selection([i['id'] for i in chosen])
+        return len(chosen)
 
 
 def queue_selected(store,offer,submit):
     # Serialize the validated snapshot and queue acceptance against collector
     # edits/completions. A failed submission rolls back and retains selection.
-    with store.conn:
+    if offer.owner != store.session:
+        raise work_state.StaleWork(tr('Reopen the panel in the linked conversation'))
+    with work_state.assignment_window(store.conn, store.session), store.conn:
         store.conn.execute('BEGIN IMMEDIATE')
+        work_state.require_assignment(store.conn, main=store.session, generation=offer.generation)
         current={item['id']:item for item in store.items()}
         if any(item_id not in current or not current[item_id]['selected'] or
                current[item_id]['text']!=text for item_id,text in offer.items):
@@ -370,3 +383,129 @@ class Analyzer:
                 value=response.get('structured_output')
                 if value is None:value=json.loads(response.get('result',''))
             return value
+
+
+def shell_in_foreground(info, pane):
+    shell=info.get('shell_pid')
+    processes=info.get('foreground_processes')
+    if type(shell) is not int or shell<=0 or not isinstance(processes,list):
+        return False
+    if processes:
+        return len(processes)==1 and processes[0].get('pid')==shell
+    # An empty job list alone says nothing about which group owns the terminal.
+    try:
+        fields=(PROC/str(shell)/'stat').read_text().rsplit(') ',1)[1].split()
+        return (int(fields[4])!=0 and int(fields[2])==int(fields[5])>0
+                and process_environment(shell).get('HERDR_PANE_ID')==pane)
+    except (OSError,ValueError,IndexError):
+        return False
+
+
+def process_stamp(pid):
+    """Parent PID and kernel start tick (comm may contain a right parenthesis)."""
+    fields = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(') ', 1)[1].split()
+    return int(fields[1]), fields[19]
+
+
+def caller_lineage():
+    lineage = {}
+    pid = os.getpid()
+    while pid > 1 and pid not in lineage:
+        parent, lineage[pid] = process_stamp(pid)
+        pid = parent
+    return lineage
+
+
+def verify_caller(binding, lineage):
+    pane = os.environ.get('HERDR_PANE_ID')
+    thread = os.environ.get('CODEX_THREAD_ID') if binding.kind == 'codex' else None
+    if (lineage.get(binding.pid) != binding.started or (pane and pane != binding.pane)
+            or (thread and thread != binding.session)):
+        raise ValueError(tr('Callback must come from the verified conversation'))
+
+
+def target_profile(kind, account):
+    if kind not in ('codex', 'claude') or not account or not Path(account).is_absolute():
+        raise ValueError('Choose an explicit Codex or Claude account directory')
+    path = Path(account).resolve(strict=True)
+    if not path.is_dir() or path != Path(account):
+        raise ValueError('Choose the verified canonical account directory')
+    return kind, str(path)
+
+
+def start_successor(source: Binding, *, target_kind: str, target_account: str, cwd: Path,
+                    root=None, launch_id=None, origin_absent=False, effect_window=None) -> Binding:
+    """Allocate once per launch_id. Persist intent before each non-idempotent effect."""
+    import fcntl
+    import shlex
+    from contextlib import closing, nullcontext
+    import sqlite3
+    from . import renewal
+    from .app import atomic_json, state_root
+    target_profile(target_kind,target_account)
+    root = Path(root) if root is not None else state_root()
+    with closing(sqlite3.connect((root/'state.db').resolve().as_uri()+'?mode=ro',uri=True)) as db:
+        if not work_state.preflight(db):
+            raise RuntimeError('Successor launch requires compatible state')
+    effect_window=effect_window or nullcontext
+    cwd = Path(cwd).resolve(strict=True)
+    if launch_id is None:
+        launch_id = source.key
+    if not re.fullmatch('[0-9a-f]{16,64}',launch_id):
+        raise ValueError('Invalid successor launch ID')
+    path = root / (launch_id+'.successor.json')
+    intent = dict(version=1,source=asdict(source),target_kind=target_kind,target_account=target_account,
+                  project=str(cwd))
+    with path.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        def check_source():
+            if origin_absent:
+                renewal.require_absent(source)
+            else:
+                verify(source,ready=True)
+        check_source()
+        if path.exists():
+            job = json.loads(path.read_text())
+            if any(job.get(k)!=v for k,v in intent.items()) or job.get('stage') not in ('allocating','launch','starting','ready'):
+                raise ValueError('Successor launch intent changed')
+        else:
+            import secrets
+            job = dict(intent,token=secrets.token_hex(16),stage='allocating')
+            env,_ = renewal.account_env(target_kind,target_account)
+            with effect_window():
+                check_source()
+                atomic_json(path,job,durable=True)
+                herdr('tab','create','--workspace',source.workspace,'--label','Handoff · '+target_kind,
+                      '--cwd',str(cwd),'--env','LEFT_UNDONE_HANDOFF='+job['token'],*env,'--no-focus')
+        if job['stage']=='allocating':
+            pane = renewal.allocated_pane(source,job)
+            job.update(stage='launch',pane=pane['pane_id'],terminal=pane['terminal_id'],tab=pane['tab_id'])
+            atomic_json(path,job,durable=True)
+        if job['stage']=='launch':
+            greeting = 'Handoff candidate. You have no task authority. Reply READY and wait for the controller.'
+            argv = ['env','-u','CODEX_THREAD_ID','-u','CLAUDECODE','-u','CLAUDE_CODE_ENTRYPOINT']
+            name,value = account_variable(target_kind,target_account)
+            argv += ['-u',name] if value is None else [name+'='+value]
+            argv += [target_kind] + (['--no-daemon','-C',str(cwd)] if target_kind=='codex' else []) + ['--',greeting]
+            with effect_window():
+                check_source()
+                pane = renewal.allocated_pane(source,job)
+                if (pane['pane_id'],pane['terminal_id'])!=(job['pane'],job['terminal']) or pane.get('agent'):
+                    raise RuntimeError('Unexpected successor pane')
+                job.update(stage='starting')
+                atomic_json(path,job,durable=True)
+                subprocess.run([os.environ.get('HERDR_BIN_PATH','herdr'),'pane','run',job['pane'],shlex.join(argv)],
+                               check=True,capture_output=True,text=True,timeout=20)
+        if job['stage']=='starting':
+            new = renewal.wait(lambda:renewal.split_binding(source,job),180,'Inspect the recorded successor launch')
+            renewal.identified(new,cwd,new.session)
+            job.update(stage='ready',binding=asdict(new))
+            atomic_json(path,job,durable=True)
+        new = Binding(**job['binding'])
+        if (new.kind,new.account,new.pane,new.terminal,new.workspace) != (
+                target_kind,target_account,job['pane'],job['terminal'],source.workspace):
+            raise ValueError('Successor identity changed')
+        if process_environment(new.pid).get('LEFT_UNDONE_HANDOFF')!=job['token'] or renewal.session_project(new)!=cwd:
+            raise RuntimeError('Recorded successor process or worktree changed')
+        verify(new,ready=True)
+        return new

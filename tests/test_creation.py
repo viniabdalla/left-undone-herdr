@@ -27,6 +27,8 @@ class CreationTests(unittest.TestCase):
             INSERT INTO items VALUES(1,'a','import','one','Old','open',1,0);
             INSERT INTO items VALUES(2,'a','import','two','Closed','done',0,1);''')
         conn.close()
+        from test_work_state import activate_disposable_copy
+        activate_disposable_copy(self.path)
         db=self.store();self.assertIsNone(db.items()[0].get('created_at','missing'))
         self.assertEqual(db.items()[0]['selected'],1)
         self.assertEqual(db.import_md('- [ ] Closed'),0)

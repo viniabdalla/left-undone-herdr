@@ -119,3 +119,35 @@ class ProjectTests(unittest.TestCase):
         a.commit_line({}, [{'id': 'reopen', 'kind': 'upsert',
                             'tasks': [{'source': '1', 'text': 'Active again', 'status': 'pending'}]}], {})
         self.assertEqual([(i['id'], i['selected']) for i in a.items()], [(item, 0)])
+
+    def test_checkpoint_adopts_only_evidenced_legacy_rows_in_migrated_copy(self):
+        import sqlite3
+        from contextlib import closing
+        from left_undone import work_state as ws
+        from test_work_state import activate_disposable_copy
+        with closing(sqlite3.connect(self.path)) as legacy:
+            legacy.executescript("""
+                CREATE TABLE items(id INTEGER PRIMARY KEY,session,origin,source,text,status,selected,dismissed);
+                CREATE TABLE curation_changes(item INTEGER, session TEXT, action TEXT);
+                CREATE TABLE cursors(session PRIMARY KEY,value);
+                CREATE TABLE item_creation(item INTEGER PRIMARY KEY,created_at REAL);
+                INSERT INTO items VALUES(7,'project:old','import','first','A','open',1,0),
+                  (8,'project:old','import','second','Ambiguous','open',0,0),
+                  (9,'project:old','import','third','Unknown','open',0,0);
+                INSERT INTO curation_changes VALUES(7,'a','add'),(8,'a','add'),(8,'b','add');
+                INSERT INTO cursors VALUES('a','{"offset":73}'),('b','{"offset":99}');
+                INSERT INTO item_creation VALUES(7,12345);
+            """)
+        activate_disposable_copy(self.path)
+        a, b = self.view('a'), self.view('b')
+        cp = ws.freeze(a.conn, main='a')
+        first, = a.items()
+        self.assertEqual((first['id'],first['selected'],first['created_at']), (7,1,12345))
+        self.assertEqual(b.items(), [])
+        with closing(Store(self.path,'project:old')) as unowned:
+            self.assertEqual([r['id'] for r in unowned.items()], [8,9])
+            unowned.done([8])
+        self.assertEqual(ws.changes_since(a.conn, cp), ())
+        a.done([7])
+        self.assertEqual({d['item'] for d in ws.changes_since(a.conn, cp)}, {7})
+        self.assertEqual((a.cursor(),b.cursor()), ({'offset':73},{'offset':99}))

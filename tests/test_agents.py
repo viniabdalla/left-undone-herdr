@@ -47,8 +47,8 @@ class AgentMonitorTests(unittest.TestCase):
     def test_review_button_identifies_its_dispatch_and_requires_idle_main(self):
         from left_undone.agents import monitor_lines
         main = dict(main=True, tab='t', pane='p', label='Main')
-        job = dict(main=False, tab='t2', pane='p2', label='Worker', task='Read file', state='done',
-                   dispatch_id=42, attempt=0, verdict=None, reason=None)
+        job = dict(main=False, tab='t2', pane='p2', label='Worker', task='Read file', state='awaiting_review',
+                   dispatch_id=42, attempt=0, verdict=None, reason=None, reviewable=True)
         for state in ('Idle', 'Working'):
             targets = {}
             lines = monitor_lines([(main,state,None),(job,'Closed',None)], 38, targets)
@@ -57,10 +57,32 @@ class AgentMonitorTests(unittest.TestCase):
                 y, = targets
                 self.assertEqual(targets[y], (42, 0))
                 self.assertIn('Review', lines[y][0][1])
+        targets = {}
+        monitor_lines([(main,'Idle',None),(dict(job,state='accepted',reviewable=False),'Closed',None)],38,targets)
+        self.assertFalse(targets)
         job.update(verdict='done', reason='The file was read.')
         lines = monitor_lines([(main,'Working',None),(job,'Closed',None)], 38, {})
         self.assertIn('Done', ' '.join(s for line in lines for _,s,_ in line))
         self.assertIn('The file was read.', ' '.join(s for line in lines for _,s,_ in line))
+
+    def test_pass_ticket_selects_the_displayed_attempt_and_absent_worker_recovery(self):
+        from left_undone.agents import monitor_lines
+        from left_undone.work_state import WorkRef
+        ref = WorkRef('ticket',3,'scope',1,2,4,None)
+        main = dict(main=True,tab='t',pane='p',label='Main')
+        job = dict(main=False,tab='worker-tab',pane='worker-pane',label='Worker',task='README',
+                   state='stopped',handoff_ref=ref)
+        for state in ('Idle','Working'):
+            targets = {}
+            lines = monitor_lines([(main,state,None),(job,'Closed',None)],64,targets)
+            if state=='Idle':
+                self.assertIn(('recover-worker',ref),targets.values())
+                self.assertIn('Recover absent worker',' '.join(s for line in lines for _,s,_ in line))
+            else:
+                self.assertFalse(targets)
+        targets = {}
+        monitor_lines([(main,'Idle',None),(dict(job,state='running'),'Idle',None)],64,targets)
+        self.assertIn(('pass-ticket',ref),targets.values())
 
     def test_meter_shows_context_used_with_abbreviations(self):
         from left_undone.agents import usage_meter, abbreviate, claude_window

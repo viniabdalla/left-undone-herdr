@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from tempfile import TemporaryFile
-from . import dispatch
+from . import actions, dispatch, documents, manual_review, notifications, work_state
 from .ui_layout import Layout, wrap_text
 from pathlib import Path
 from .language import collector_status, load_language, preference_root, toggle_language, tr
@@ -16,7 +16,7 @@ from .runtime import send, send_selected, queue, queue_selected, QueueOffer
 from .projects import project_store
 from .ui_layout import (MouseInput, import_layout, panel_layout, picker_layout, terminal_text,
                         confirmation_layout, queue_confirmation_layout, done_confirmation_layout, readable_panel_layout, project_label,
-                        conversation_layout, dispatch_choice_layout, close_choice_layout)
+                        conversation_layout, choice_layout, dispatch_choice_layout, close_choice_layout)
 from .collection_request import request_collection
 
 
@@ -36,13 +36,16 @@ def confirm_done(store,offer):
         if any(item_id not in current or not current[item_id]['selected'] or
                current[item_id]['text']!=text for item_id,text in offer.items):
             raise RuntimeError(tr('Selection changed. Review the items and confirm again.'))
-        store.done([item_id for item_id,_ in offer.items])
-    return len(offer.items)
+        return store.done([item_id for item_id,_ in offer.items])
 
 
 class DispatchOffer:
     """Several tasks selected: ask whether each gets its own tab or all share one."""
-    def __init__(self,count,plan):self.count=count;self.plan=plan
+    def __init__(self, chosen, plan, generation):
+        self.selection = tuple((item['id'],item['text']) for item in chosen)
+        self.count = len(self.selection)
+        self.plan = plan
+        self.generation = generation
 
 
 class CloseOffer:
@@ -171,12 +174,35 @@ def dispatch_reports(win, db):
     def content():
         for job in dispatch.records(db.conn,db.session):
             header = ' · '.join(filter(None, [tr(dispatch.STATES[job['state']]), job['tab'], job['model'], job['effort']]))
-            yield from (job['task'],header,job['summary'],'')
+            yield from (job['task'], header, job['summary'])
+            scope = db.conn.execute('SELECT scope FROM work_jobs WHERE work=?',(job['work_id'],)).fetchone()
+            if scope:
+                for question in work_state.planner_questions(db.conn,scope[0],job['work_id']):
+                    yield tr('Planning question') + ' · ' + question
+            for prior in dispatch.report_history(db.conn,job['dispatch_id'],db.session):
+                if prior['result']!=job['summary']:
+                    yield f"{tr('Report revision')} {prior['revision']} · {prior['result']}"
+            for notice in notifications.history(db.conn, job['dispatch_id'], db.session):
+                yield ' · '.join([tr('Dispatch event {0}').format(notice['event']), *notifications.labels(notice)])
+                if notice['delivery'] in ('uncertain','submitted'):
+                    recipient=notice['recipient']
+                    identity=notice['recipient_profile']
+                    detail=(f"{identity['kind']} · {identity['account']} · {identity['session']}" if identity
+                            else tr('Profile details unavailable'))
+                    yield f"{tr('Original recipient')} · {recipient} · {detail} · {tr('Generation')} {notice['recipient_generation']}"
+                if notice['receipt']:
+                    yield tr('Transport receipt {0}').format(notice['receipt'])
+                if notice['delivery_error']:
+                    yield tr(notice['delivery_error'])
+                if notice['curation'] != 'unavailable' and notice['curation_error']:
+                    yield notice['curation_error']
+            yield ''
     report_view(win,tr('Dispatch reports'),content,'R')
 
 
-def report_view(win,title,content,shortcut):
+def report_view(win,title,content,shortcut,*,review_options=None,start_review=None):
     offset = 0
+    notice = ''
     mouse = MouseInput()
     while True:
         height,width = win.getmaxyx()
@@ -184,11 +210,16 @@ def report_view(win,title,content,shortcut):
         lines = []
         for value in content():
             lines.extend(wrap_text(value,max(1,width-2)) if value else [''])
-        size = max(1,height-3)
+        options = review_options() if review_options else []
+        size = max(1,height-3-int(bool(options))-int(bool(notice)))
         offset = max(0,min(offset,max(0,len(lines)-size)))
         layout.add(0,0,title,'title')
         for y,line in enumerate(lines[offset:offset+size],1):
             layout.add(y,0,line)
+        if notice:
+            layout.add(height-2-int(bool(options)),0,notice,'dim')
+        if options:
+            layout.add(height-2,0,tr('[Review delivery]'), 'button', action=('delivery',None))
         layout.add(height-1,0,'[<]',action=('prev',None))
         layout.add(height-1,4,'[>]',action=('next',None))
         layout.add(height-1,8,tr('[Close]'),action=('close',None))
@@ -197,30 +228,326 @@ def report_view(win,title,content,shortcut):
         except curses.error:continue
         action=input_action(key,mouse,layout)
         if action==('close',None) or key==shortcut:return
+        if options and (action==('delivery',None) or key in ('\r','\n',curses.KEY_ENTER)):
+            try:
+                start_review(options)
+                notice = ''
+            except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
+                notice = str(exc)
         if action==('next',None) or key==curses.KEY_DOWN:offset+=size
         if action==('prev',None) or key==curses.KEY_UP:offset-=size
 
 
+def handoff_preview(job, db):
+    if not job:
+        return
+    cp = job['checkpoint']['value']
+    event = db.conn.execute("SELECT payload FROM work_events WHERE scope=? AND seq=? AND kind='freeze'",
+                            (cp['scope_id'], cp['event_seq'])).fetchone()
+    initial = json.loads(event[0])['payload']
+    yield tr('At checkpoint')+' · '+str(cp['event_seq'])
+    if job.get('target_kind'):
+        yield f"{job['target_kind']} · {job['target_account']}"
+    if job.get('binding'):
+        target=job['binding']
+        yield f"{tr('Verified candidate')} · {target['session']} · PID {target['pid']} · {target['started']}"
+    if 'presented' not in job and 'through' in job:
+        yield tr('Presented revision')+' · '+str(job['through'])
+    for label,key in (('Presented revision','presented'),('Accepted revision','accepted')):
+        if key in job:
+            yield tr(label)+' · '+str(job[key])
+    yield from job.get('gaps',[])
+    if job.get('recovered'):
+        yield tr('Recovered operation')
+        for item in job['recovered']['items']:
+            yield f"#{item['id']} · {tr(item['status'].capitalize())} · {item['text']}"
+        for result in job['recovered']['results']:
+            yield f"{result['kind']} · {result['result']}"
+    for item in initial['items']:
+        yield f"#{item['id']} · {tr(item['status'].capitalize())} · {item['text']}"
+    jobs = {work['work']:work for work in initial['jobs']}
+    for change in job['changes']:
+        if change['kind'] == 'dispatch':
+            work = change['job']
+            jobs[work['work']] = work
+    if jobs:
+        yield tr('Dispatches')
+    for work in jobs.values():
+        yield f"#{work['item']} · {work['task']} · {tr(dispatch.STATES.get(work['state'], work['state']))}"
+        if work['summary']:
+            yield work['summary']
+    yield tr('Changes since checkpoint')
+    for change in job['changes']:
+        kind = change['kind']
+        if kind == 'dispatch':
+            work = change['job']
+            yield f"#{work['item']} · {tr(dispatch.STATES.get(work['state'],work['state']))} · {work['summary']}"
+        elif kind == 'closure':
+            yield f"#{change['item']} · {change['reason']} · {change['evidence']}"
+        elif kind == 'date':
+            yield f"#{change['item']} · {tr('Creation date')} · {change['created_at']}"
+        elif 'item' in change:
+            label = tr('Removed') if kind == 'removed' else tr(change['status'].capitalize())
+            yield f"#{change['item']} · {label} · {change['text']}"
+        elif kind == 'result':
+            yield f"#{change['work']['item_id']} · {change['result']}"
+        elif kind == 'verdict':
+            yield f"#{change['work']['item_id']} · {change['reason']}"
+        else:
+            yield f"{kind} · {change.get('owner', '')}"
+
+
+def review_base(win, ref, previous=''):
+    return text_prompt(win,tr('Git review base · Enter to confirm · Esc to cancel'),
+                       tr('Ticket {0} · contract {1} · attempt {2} · result {3}').format(
+                           ref.item_id,ref.contract_revision,ref.attempt,ref.result_revision),previous)
+
+
+def text_prompt(win,title,hint,previous='',*,optional=False):
+    value = previous
+    while True:
+        win.erase()
+        _, width = win.getmaxyx()
+        put(win, 0, title)
+        put(win, 1, hint)
+        put(win, 2, wrap_text('> ' + value, max(1, width - 1))[-1])
+        win.refresh()
+        try:
+            key = win.get_wch()
+        except curses.error:
+            continue
+        if key == '\x1b':
+            return
+        if key in ('\n', '\r', curses.KEY_ENTER) and (optional or value.strip()):
+            return value.strip()
+        if key in (curses.KEY_BACKSPACE, '\x7f', '\b'):
+            value = value[:-1]
+        elif key == '\x15':
+            value = ''
+        elif isinstance(key, str) and key.isprintable() and len(value) < 512:
+            value += key
+
+
+def delivery_review_options(db):
+    managed = manual_review.managed_items(db)
+    work = {managed[item['id']] for item in manual_review.targets(db) if item['id'] in managed}
+    return [job for job in dispatch.records(db.conn, db.session)
+            if job['reviewable'] and job['work_id'] in work]
+
+
+def choose_delivery_review(win, jobs):
+    if len(jobs) == 1:
+        return jobs[0]
+    rows = [dict(id=index, heading=f"#{job['item']}", text=job['task']) for index,job in enumerate(jobs)]
+    index = choose_row(win,rows,tr('Choose a delivery to review'))
+    return jobs[index] if index is not None else None
+
+
+def choose_row(win,rows,title):
+    mouse = MouseInput()
+    cursor = 0
+    while True:
+        height,width = win.getmaxyx()
+        layout = picker_layout(rows,width,height,0,cursor,follow_cursor=True,title=title)
+        mouse.sync(layout)
+        render(win,layout)
+        try:
+            key = win.get_wch()
+        except curses.error:
+            continue
+        if key in (curses.KEY_UP,curses.KEY_DOWN,curses.KEY_LEFT,curses.KEY_RIGHT):
+            step = 1 if key in (curses.KEY_DOWN,curses.KEY_RIGHT) else -1
+            cursor = max(0,min(cursor+step,len(rows)-1))
+            continue
+        action = input_action(key,mouse,layout)
+        if action == ('close',None):
+            return
+        if key in ('\r','\n',curses.KEY_ENTER) or action == ('open',None):
+            return cursor
+        if action and action[0] in ('item','choose'):
+            cursor = action[1]
+
+
+def planning_panel(win,root,db,binding):
+    drafts = actions.proposals(db.conn,binding)
+    rows = [dict(id=0,heading=tr('Prepare spec'),text='to-spec'),
+            dict(id=1,heading=tr('Clarify decisions'),text='grill-with-docs')]
+    for index,draft in enumerate(drafts,2):
+        row = actions.row_for(db.conn,draft)
+        rows.append(dict(id=index,heading=f'{draft.action} · r{draft.revision} · {row["state"]}',
+                         text=json.loads(row['inputs'])['target']))
+    native_index = len(rows)
+    rows.append(dict(id=native_index,heading=tr('Prepare a native plan'),text=tr('Selected tasks')))
+    split_index = len(rows)
+    rows.append(dict(id=split_index,heading=tr('Split an existing spec into tickets'),text='to-tickets'))
+    index = choose_row(win,rows,tr('Planning'))
+    if index is None: return ''
+    if index == native_index:
+        chosen = [item for item in db.items() if item['selected']]
+        if len(chosen) > 1:
+            generation = work_state.assignment_generation(db.conn,main=binding.key)
+            return DispatchOffer(chosen,True,generation)
+        return dispatch.request(db,binding,root,plan=True)
+    if index<2 or index==split_index:
+        inputs = [dict(kind='item',id=item['id']) for item in db.items() if item['selected']]
+        hint = tr('Project-relative path · Enter to continue · Esc to cancel')
+        if index==split_index:
+            path = text_prompt(win,tr('Existing Markdown spec'),hint)
+            if path is None: return ''
+            inputs.append(dict(kind='document',path=path))
+        else:
+            for kind,label in [('document','Existing Markdown (optional)'),('target','Spec destination (optional)')]:
+                path = text_prompt(win,tr(label),hint,optional=True)
+                if path is None: return ''
+                if path: inputs.append(dict(kind=kind,path=path))
+        draft = actions.prepare(root,binding,rows[index]['text'],tuple(inputs))
+        actions.submit(root,binding,draft)
+    else:
+        draft = drafts[index-2]
+    while True:
+        text = actions.preview(db.conn,binding,draft)
+        row = actions.row_for(db.conn,draft)
+        material = json.loads(row['inputs'])
+        title = f'{draft.action} · r{draft.revision} · '+material['target']
+        lines = text.splitlines()
+        tickets = None
+        options = [(tr('[s Prepare spec]'),('key','s')),(tr('[g Clarify]'),('key','g'))]
+        if draft.action=='to-tickets':
+            options = [(tr('[t Revise ticket split]'),('key','t'))]
+            if row['state']=='ready':
+                try:
+                    tickets = actions.ticket_result(text)
+                    work_state.validate_ticket_graph(tickets,material)
+                except work_state.InvalidGraph as exc:
+                    tickets = None
+                    lines = [tr('Invalid ticket graph'),str(exc),'',*lines]
+                else:
+                    lines = list(ticket_preview(tickets,material))
+                    options.append((tr('[a Approve and publish tickets]'),('key','a')))
+            if db.conn.execute('SELECT 1 FROM ticket_publications WHERE draft=?',(draft.draft_id,)).fetchone():
+                options = []
+        report_view(win,title,lambda: lines,'P')
+        pending = actions.pending_publication(db.conn,draft)
+        if pending:
+            options = [(tr('[r Restore original if absent]'),('key','r')),
+                       (tr('[k Keep destination as found]'),('key','k'))]
+        if row['state']=='ready' and draft.action=='to-spec' and pending!='conflict':
+            options.append((tr('[a Approve this revision]'),('key','a')))
+            if db.conn.execute("SELECT 1 FROM proposal_publications WHERE draft=? AND revision=? AND phase='confirmed'",
+                               (draft.draft_id,draft.revision)).fetchone():
+                options.append((tr('[t Split into tickets]'),('key','t')))
+        if not options: return ''
+        mouse = MouseInput()
+        while True:
+            height,width = win.getmaxyx()
+            layout = choice_layout(width,height,tr('Planning'),title,options)
+            mouse.sync(layout);render(win,layout)
+            try: key = win.get_wch()
+            except curses.error: continue
+            action = input_action(key,mouse,layout)
+            if action==('close',None): return ''
+            if action in [target.action for target in layout.targets] and action in [opt[1] for opt in options]: break
+        if action in (('key','r'),('key','k')):
+            documents.recover(root,binding,draft,decision='restore' if action[1]=='r' else 'keep')
+            return tr('Publication resolved without approval')
+        if action==('key','a'):
+            if draft.action=='to-tickets':
+                if dispatch.source_cwd(binding)!=material['project']:
+                    raise work_state.StaleWork('Publication worktree changed')
+                refs = work_state.publish_tickets(db.conn,draft,tickets,approval_revision=draft.revision,main=binding.key)
+                return tr('Published {0} tickets').format(len(refs))
+            return tr('Published: ')+str(documents.publish(root,draft,approval_revision=draft.revision))
+        answer = text_prompt(win,tr('Answer or revision notes (optional)'),tr('Enter to continue · Esc to cancel'),optional=True)
+        if answer is None: return ''
+        inputs = [dict(kind='parent',draft=draft)]
+        if answer: inputs.append(dict(kind='answer',text=answer))
+        stage = {'s':'to-spec','g':'grill-with-docs','t':'to-tickets'}[action[1]]
+        draft = actions.prepare(root,binding,stage,tuple(inputs))
+        actions.submit(root,binding,draft)
+
+
+def ticket_preview(tickets,material):
+    mapped = {item['id']:item['text'] for item in material['items']}
+    for position,ticket in enumerate(tickets,1):
+        yield f'{position}. {ticket["id"]} · {ticket["outcome"]}'
+        yield tr('Source spec')+' · '+ticket['spec']
+        yield tr('Blocked by')+' · '+(', '.join(ticket['blockers']) or tr('No blockers'))
+        if 'item' in ticket:
+            item = ticket['item']
+            yield tr('Reuse item')+f' #{item} · {mapped[item]}'
+        for criterion in ticket['criteria']:
+            yield '• '+criterion
+        yield ''
+
+
+def start_delivery_review(win, root, db, binding, job, *, selected_only=False):
+    previous = job.get('delivery_review')
+    expected = job['review_ref']
+    base = review_base(win, work_state.decode_work(expected), previous['base']['requested'] if previous else '')
+    if not base:
+        return
+    if selected_only and not any(option['review_ref'] == expected and option['attempt'] == job['attempt']
+                                 for option in delivery_review_options(db)):
+        raise work_state.StaleWork(tr('The review changed. Check the task again.'))
+    return dispatch.request_verdict(db.conn, binding, root, job['dispatch_id'], job['attempt'],
+                                    base=base, expected_ref=expected)
+
+
+def review_panel(win, root, db, binding, process, errors):
+    def start(jobs):
+        chosen = choose_delivery_review(win, jobs)
+        if chosen:
+            start_delivery_review(win, root, db, binding, chosen, selected_only=True)
+
+    report_view(win,tr('Review'),lambda:review_lines(process,errors,db),'V',
+                review_options=lambda:delivery_review_options(db),start_review=start)
+
+
 def review_lines(process,errors,db):
     code = process.poll()
+    lines = []
+    report = []
+    suspended = set()
+    managed = manual_review.managed_items(db)
     if code is None:
-        return [tr('Checking task completion…')]
-    if code:
+        lines.append(tr('Checking task completion…'))
+    elif code:
         errors.seek(0)
-        return [errors.read().strip() or tr('Review failed')]
-    row = db.conn.execute('SELECT report FROM manual_reviews WHERE session=?',(db.session,)).fetchone()
-    report = json.loads(row[0])
+        lines.append(errors.read().strip() or tr('Review failed'))
+    elif db.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='manual_reviews'").fetchone():
+        row = db.conn.execute('SELECT report FROM manual_reviews WHERE session=?',(db.session,)).fetchone()
+        if row:
+            stored = json.loads(row[0])
+            suspended = {item['id'] for item in stored if item.get('delivery') == 'suspended'}
+            report = [item for item in stored
+                      if item['id'] not in managed and item.get('delivery') != 'awaiting_review']
+    report.extend(dict(id=item['id'], task=item['text'], state='open', reason=tr('Awaiting Main review'),
+                       delivery='awaiting_review')
+                  for item in manual_review.targets(db) if item['id'] in managed)
+    reviews = {item: job['delivery_review'] for job in dispatch.records(db.conn, db.session)
+               if job.get('delivery_review') for item in job['delivery_review']['material']['opened']}
     labels = {'done':tr('Completed'),'open':tr('Open')}
     counts = {state:sum(i['state']==state for i in report) for state in labels}
-    lines = [' · '.join(f'{label} {counts[state]}' for state,label in labels.items())]
+    if report or not lines:
+        lines.append(' · '.join(f'{label} {counts[state]}' for state,label in labels.items()))
     for item in report:
         lines.extend(['',labels[item['state']]+' · '+item['task'],item['reason']])
-        if item.get('delivery') == 'sent':
+        if item.get('delivery') == 'suspended':
+            lines.append(tr('New assignments are suspended during handoff'))
+        elif item.get('delivery') == 'sent':
             lines.append(tr('Sent to the main session'))
         elif item.get('delivery') == 'queued':
             lines.append(tr('Queued for the main session'))
         elif item.get('delivery') == 'unconfirmed':
             lines.append(tr('Delivery unconfirmed') + ' · ' + item['error'])
+        elif item.get('delivery') == 'awaiting_review':
+            if item['id'] in suspended:
+                lines.append(tr('New assignments are suspended during handoff'))
+            review = reviews.get(item['id'])
+            if review:
+                lines.extend(manual_review.delivery_review_lines(review, item=item['id']))
+            else:
+                lines.append(tr('Choose a Git base to review this delivery'))
         if item.get('quote'):
             lines.append(item['source']+' · '+item['quote'])
     return lines
@@ -236,9 +563,8 @@ def panel(win,binding,root,binding_file):
     review_worker = None
     review_errors = None
     renewal_worker = None
-    from .renewal import journal, pending_confirmation
-    state = journal(root,binding)
-    confirmation = pending_confirmation(root,binding,db)
+    from .renewal import pending_confirmation, panel_successor
+    confirmation = None
     renewal_errors = None
     checked_tabs = 0
     history=False;projects=None;project_cursor=0
@@ -246,7 +572,7 @@ def panel(win,binding,root,binding_file):
     page=0;notice='';mouse=MouseInput();pending=None;newest_first=True
     old_pane = os.environ.pop('LEFT_UNDONE_CLOSE_SOURCE',None)
     if old_pane:
-        notice = tr('Connected. You can close the old pane {0}.').format(old_pane)
+        notice = tr('Handoff finished')
     offer = os.environ.pop('LEFT_UNDONE_OFFER_IMPORT', None)
     if exchange_project and not old_pane:
         try:
@@ -263,6 +589,12 @@ def panel(win,binding,root,binding_file):
             notice = tr('{0} saved tasks in this repo, none imported. Press 4 to import.').format(len(waiting))
     try:
         while True:
+            try:
+                next_main = panel_successor(root,binding,db.conn)
+                if next_main is not None:
+                    return next_main
+            except (OSError,RuntimeError,ValueError) as error:
+                notice=str(error)
             h,w=win.getmaxyx();items=db.history_items() if history else db.items()
             try:status=json.loads((root/(binding.key+'.status.json')).read_text()).get('message','')
             except (OSError,ValueError):status=tr('Starting collection…')
@@ -276,28 +608,22 @@ def panel(win,binding,root,binding_file):
                 checked_tabs = time.monotonic()
             if jobs:
                 latest = jobs[0]
-                snapshot = tuple(latest)
+                snapshot = tuple(latest.values())
                 if snapshot != last_dispatch:
                     notice = ''
                     last_dispatch = snapshot
-                status = tr(dispatch.STATES[latest['state']])+' · '+(latest['summary'] or latest['tab'] or latest['task'])
+                status = ' · '.join([tr(dispatch.STATES[latest['state']]), *notifications.labels(latest),
+                                     latest['summary'] or latest['tab'] or latest['task']])
             if renewal_worker is not None:
                 result = renewal_worker.poll()
                 if result is None:
                     notice = tr('Preparing handoff…')
-                    if state.exists():
-                        stage = json.loads(state.read_text())['stage']
-                        notice = tr({'preparing':'Preparing handoff…','switching':'Opening new conversation…',
-                                     'initializing':'Running /init…','restoring':'Restoring handoff…',
-                                     'complete':'Restoring handoff…'}.get(stage,'Opening new conversation…'))
                 else:
                     renewal_errors.seek(0)
                     notice = renewal_errors.read().strip() or tr('Handoff finished')
                     renewal_errors.close()
                     renewal_errors = renewal_worker = None
-                    job = json.loads(state.read_text()) if state.exists() else {}
-                    if result == 3 and job.get('stage') == 'confirm':
-                        confirmation = job
+                    if result == 3:
                         from .runtime import herdr
                         pane = os.environ.get('HERDR_PANE_ID')
                         if pane:
@@ -306,18 +632,43 @@ def panel(win,binding,root,binding_file):
                                     herdr('plugin','pane','focus',pane)
                             except RuntimeError:
                                 pass
-                    if result == 0:
-                        from .runtime import Binding
-                        return Binding(**json.loads(journal(root,binding).read_text())['binding'])
+            try:
+                confirmation = pending_confirmation(root,binding,db)
+            except (ValueError,RuntimeError,OSError) as error:
+                confirmation = None
+                notice = str(error)
             if confirmation:
-                question = (tr('Codex is in another conversation. Carry these tasks into a new tab?')
-                            if confirmation['active'] != binding.session else
-                            tr('Prepare the handoff and open the agent in a new tab?'))
-                layout=confirmation_layout(w,h,len(confirmation['selection']),tr('CONFIRM HANDOFF'),
-                                           question,tr('[H Confirm handoff]'))
+                stage = confirmation['stage']
+                question = tr('Prepare the handoff and open the agent in a new tab?')
+                label = tr('[H Confirm handoff]')
+                if confirmation.get('gaps') and stage=='confirm':
+                    question=tr('Authorize recovery without the previous Main?')+' '+' '.join(confirmation['gaps'])
+                if stage != 'confirm':
+                    question = tr('Preparing handoff…')+' · '+stage
+                    label = tr('[H Resume]')
+                cancel_only = stage in ('prepared','interrupted') or renewal_worker is not None
+                if stage == 'interrupted':
+                    question = tr('Preparation journal missing. Inspect the preview and cancel this handoff.')
+                controls=[]
+                if confirmation.get('target_kind'):
+                    question+='\n'+confirmation['target_kind']+' · '+confirmation['target_account']
+                    if not renewal_worker and stage=='confirm' and not confirmation.get('binding'):
+                        controls.append((tr('[T Choose provider and account]'),('key','T')))
+                    if not renewal_worker and not confirmation.get('gaps') and stage not in ('complete','closing'):
+                        controls.append((tr('[G Recover without previous Main]'),('key','G')))
+                layout=confirmation_layout(w,h,len(confirmation['selection']),tr('CONFIRM HANDOFF'),question,label,
+                                           extra_controls=controls)
+                if cancel_only:
+                    layout.lines[:] = [line for line in layout.lines if line.action != ('key','1')]
+                    layout.targets[:] = [target for target in layout.targets if target.action != ('key','1')]
+                if h >= 12:
+                    layout.add(1,max(10,w-12),tr('[V Review]'),'button',('key','V'))
+                    layout.add(2,0,tr('[R Preview] · {0} changes').format(len(confirmation['changes'])),
+                               'button',('key','R'))
             elif renewal_worker is not None:
                 layout=Layout(w,h)
                 layout.add(0,0,tr('HANDOFF'),'title')
+                layout.add(1,0,tr('[V Review]'),'button',('key','V'))
                 for y,line in enumerate(wrap_text(notice,max(1,w-1)),2):
                     layout.add(y,0,line)
             elif isinstance(pending,DispatchOffer):
@@ -332,8 +683,9 @@ def panel(win,binding,root,binding_file):
                 layout=picker_layout(rows,w,h,page,project_cursor,notice=tr('Conversation: {0} · {1}').format(binding.kind, binding.pane),
                                      follow_cursor=True,title=tr('Choose exchange project'))
             elif getattr(db,'project',None):
+                items=dispatch.display_items(db.conn,items,history=history)
                 layout=readable_panel_layout(items,w,h,page,exchange_project,status,notice,newest_first=newest_first,history=history,recipient=f'{binding.kind} · {binding.session[:8]} · '+tr('account {0}').format(Path(binding.account).name)+f' · {binding.pane}',dispatch_reports=bool(jobs))
-            else:layout=panel_layout(items,w,h,page,subtitle,status,notice,newest_first=newest_first,dispatch_reports=bool(jobs))
+            else:layout=panel_layout(dispatch.display_items(db.conn,items),w,h,page,subtitle,status,notice,newest_first=newest_first,dispatch_reports=bool(jobs))
             if not pending:page=layout.page
             mouse.sync(layout);render(win,layout)
             try:key=win.get_wch()
@@ -344,16 +696,49 @@ def panel(win,binding,root,binding_file):
             if projects is not None and key in ('\n','\r'):action=('open',None)
             else:action=input_action(key,mouse,layout)
             if not action:continue
+            if action==('key','V') and (confirmation or renewal_worker is not None or (not pending and projects is None)):
+                if review_worker is None:
+                    review_errors = TemporaryFile(mode='w+',encoding='utf-8')
+                    review_worker = subprocess.Popen([sys.executable,str(Path(__file__).resolve().parents[1]/'left-undone'),
+                                                      'review','--binding',str(binding_file)], stdout=subprocess.DEVNULL,
+                                                     stderr=review_errors,start_new_session=True)
+                review_panel(win,root,db,binding,review_worker,review_errors)
+                if review_worker.poll() is not None:
+                    review_worker=None
+                    review_errors.close()
+                    review_errors=None
+                continue
             approval = None
+            renew_args = []
             if confirmation:
+                if action==('key','R'):
+                    report_view(win,tr('Handoff preview'),
+                                lambda:handoff_preview(pending_confirmation(root,binding,db),db),'R')
+                    continue
                 if action in (('close',None),('key','2')):
                     confirmation = pending_confirmation(root,binding,db,cancel=confirmation['approval'])
                     notice=''
                     continue
-                if (action[0]!='key' or action[1] not in ('1','h','H','\r','\n') or
-                        not any(target.action==('key','1') for target in layout.targets)):
+                if renewal_worker is not None:
                     continue
-                approval=confirmation['approval']
+                if action==('key','T') and stage=='confirm' and not confirmation.get('binding'):
+                    try:
+                        choice=choose_profile(win,binding)
+                        if not choice:
+                            continue
+                        renew_args=['--target-kind',choice[0],'--target-account',choice[1]]
+                    except (OSError,ValueError,RuntimeError) as error:
+                        notice=str(error)
+                        continue
+                elif action==('key','G'):
+                    renew_args=['--recover-main']
+                else:
+                    if (action[0]!='key' or action[1] not in ('1','h','H','\r','\n') or
+                            not any(target.action==('key','1') for target in layout.targets)):
+                        continue
+                    approval=confirmation['approval']
+                    if confirmation.get('gaps'):
+                        renew_args=['--recover-main']
                 confirmation=None
                 action=('key','H')
             if renewal_worker is not None and action[0]!='close':continue
@@ -379,7 +764,8 @@ def panel(win,binding,root,binding_file):
                     pending=None;notice=tr('Dispatch canceled.')+tr(' Selection kept.')
                 elif action in (('key','1'),('key','2')):
                     pending=None
-                    try:notice=dispatch.request(db,binding,root,plan=offer.plan,together=action==('key','2'))
+                    try:notice=dispatch.request(db,binding,root,plan=offer.plan,together=action==('key','2'),
+                                                generation=offer.generation,selection=offer.selection)
                     except Exception as e:notice=str(e)
                 continue
             if isinstance(pending,CloseOffer):
@@ -418,18 +804,6 @@ def panel(win,binding,root,binding_file):
                 continue
             if action[0]=='next':page=min(page+1,layout.pages-1);continue
             if action[0]=='prev':page=max(0,page-1);continue
-            if action==('key','V'):
-                if review_worker is None:
-                    review_errors = TemporaryFile(mode='w+',encoding='utf-8')
-                    review_worker = subprocess.Popen([sys.executable,str(Path(__file__).resolve().parents[1]/'left-undone'),
-                                                      'review','--binding',str(binding_file)], stdout=subprocess.DEVNULL,
-                                                     stderr=review_errors,start_new_session=True)
-                report_view(win,tr('Review'),lambda:review_lines(review_worker,review_errors,db),'V')
-                if review_worker.poll() is not None:
-                    review_worker=None
-                    review_errors.close()
-                    review_errors=None
-                continue
             if action==('key','5'):
                 try:notice=request_collection(worker,root/(binding.key+'.collect-request'))
                 except (OSError,RuntimeError) as e:notice=str(e)
@@ -446,13 +820,21 @@ def panel(win,binding,root,binding_file):
                 if action==('key','H') and getattr(db,'project',None):
                     renewal_errors = TemporaryFile(mode='w+',encoding='utf-8')
                     renewal_worker = subprocess.Popen([sys.executable,str(Path(__file__).resolve().parents[1]/'left-undone'),
-                                                       'renew','--binding',str(binding_file),
+                                                       'renew','--binding',str(binding_file),*renew_args,
                                                        *(['--confirm-source',approval] if approval else [])],
                                                       stderr=renewal_errors,stdout=subprocess.DEVNULL)
-                elif action in (('key','P'),('key','0')):
-                    count=sum(bool(i['selected']) for i in db.items())
-                    if count>1:pending=DispatchOffer(count,action==('key','P'))
-                    else:notice=dispatch.request(db,binding,root,plan=action==('key','P'))
+                elif action==('key','P'):
+                    result = planning_panel(win,root,db,binding)
+                    if isinstance(result,DispatchOffer):
+                        pending = result
+                    else:
+                        notice = result
+                elif action==('key','0'):
+                    chosen=[item for item in db.items() if item['selected']]
+                    if len(chosen)>1:
+                        generation = work_state.assignment_generation(db.conn, main=binding.key)
+                        pending=DispatchOffer(chosen,False,generation)
+                    else:notice=dispatch.request(db,binding,root,plan=False)
 
                 elif action==('key','3'):
                     path=export_project(db, exchange_project)
@@ -530,3 +912,38 @@ def picker(win,bindings,errors,choose,counts=None,titles=None,heading=None,suffi
         if kind=='open' and bindings and any(i['id']==cursor for i in layout.visible):
             try:return choose(bindings[cursor])
             except (RuntimeError,OSError,ValueError) as e:notice=str(e)
+
+
+def choose_profile(win,source):
+    from . import runtime
+    profiles={(source.kind,source.account)}
+    for kind,name in [('codex','.codex'),('claude','.claude')]:
+        directory=(Path.home()/name).resolve()
+        if directory.is_dir():
+            profiles.add((kind,str(directory)))
+    for candidate in runtime.candidates()[0]:
+        runtime.verify(candidate)
+        profiles.add((candidate.kind,candidate.account))
+    choices=sorted(profiles)
+    rows=[dict(id=i,heading=kind.capitalize(),text=account) for i,(kind,account) in enumerate(choices)]
+    cursor=choices.index((source.kind,source.account))
+    mouse=MouseInput()
+    while True:
+        h,w=win.getmaxyx()
+        layout=picker_layout(rows,w,h,0,cursor,follow_cursor=True,title=tr('Choose successor provider and account'))
+        mouse.sync(layout)
+        render(win,layout)
+        try:
+            key=win.get_wch()
+        except curses.error:
+            continue
+        if key in (curses.KEY_UP,curses.KEY_DOWN):
+            cursor=max(0,min(cursor+(1 if key==curses.KEY_DOWN else -1),len(rows)-1))
+            continue
+        action=input_action(key,mouse,layout)
+        if action==('close',None):
+            return None
+        if key in ('\r','\n') or action==('open',None):
+            return choices[cursor]
+        if action and action[0] in ('item','choose'):
+            cursor=action[1]

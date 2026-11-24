@@ -4,9 +4,11 @@ import hashlib
 import json
 import re
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from .language import tr
+from . import work_state
 
 
 def clean(text):
@@ -31,39 +33,58 @@ def validate_audit(value, opened):
     return {'done': list(dict.fromkeys(done)), 'add': list(dict.fromkeys(clean(s) for s in add))}
 
 
+def setup_items(conn):
+    work_state.schema_statements(conn, '''
+      CREATE TABLE IF NOT EXISTS items (
+        id INTEGER PRIMARY KEY, session TEXT, origin TEXT, source TEXT,
+        text TEXT, status TEXT DEFAULT 'open', selected INTEGER DEFAULT 0, dismissed INTEGER DEFAULT 0,
+        UNIQUE(session,origin,source));
+      CREATE TABLE IF NOT EXISTS processed (session TEXT, event TEXT, PRIMARY KEY(session,event));
+      CREATE TABLE IF NOT EXISTS cursors (session TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS item_creation (item INTEGER PRIMARY KEY, created_at REAL);
+      CREATE TRIGGER IF NOT EXISTS record_item_creation AFTER INSERT ON items
+        BEGIN INSERT INTO item_creation VALUES(NEW.id,(julianday('now')-2440587.5)*86400); END;
+      CREATE TRIGGER IF NOT EXISTS remove_item_creation AFTER DELETE ON items
+        BEGIN DELETE FROM item_creation WHERE item=OLD.id; END;
+    ''')
+
+    columns={r[1] for r in conn.execute('PRAGMA table_info(items)')}
+    if 'dismissed' not in columns:
+        conn.execute('ALTER TABLE items ADD COLUMN dismissed INTEGER DEFAULT 0')
+        conn.execute("UPDATE items SET dismissed=1 WHERE status='done'")
+
+
 class Store:
     def __init__(self, path, session):
         self.session = session
         Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.conn = sqlite3.connect(path, timeout=5)
         self.conn.row_factory = sqlite3.Row
-        self.conn.executescript('''
-          PRAGMA journal_mode=WAL;
-          CREATE TABLE IF NOT EXISTS items (
-            id INTEGER PRIMARY KEY, session TEXT, origin TEXT, source TEXT,
-            text TEXT, status TEXT DEFAULT 'open', selected INTEGER DEFAULT 0, dismissed INTEGER DEFAULT 0,
-            UNIQUE(session,origin,source));
-          CREATE TABLE IF NOT EXISTS processed (session TEXT, event TEXT, PRIMARY KEY(session,event));
-          CREATE TABLE IF NOT EXISTS cursors (session TEXT PRIMARY KEY, value TEXT);
-          CREATE TABLE IF NOT EXISTS item_creation (item INTEGER PRIMARY KEY, created_at REAL);
-          CREATE TRIGGER IF NOT EXISTS record_item_creation AFTER INSERT ON items
-            BEGIN INSERT INTO item_creation VALUES(NEW.id,(julianday('now')-2440587.5)*86400); END;
-          CREATE TRIGGER IF NOT EXISTS remove_item_creation AFTER DELETE ON items
-            BEGIN DELETE FROM item_creation WHERE item=OLD.id; END;
-        ''')
-
-        columns={r[1] for r in self.conn.execute('PRAGMA table_info(items)')}
-        if 'dismissed' not in columns:
-            with self.conn:
-                self.conn.execute('ALTER TABLE items ADD COLUMN dismissed INTEGER DEFAULT 0')
-                self.conn.execute("UPDATE items SET dismissed=1 WHERE status='done'")
+        try:
+            work_state.setup(self.conn)
+            self.conn.execute('PRAGMA journal_mode=WAL')
+        except BaseException:
+            self.conn.close()
+            raise
 
     def close(self):
         self.conn.close()
 
+    def scope(self):
+        return work_state.scope_filter(), [self.session, self.session]
+
+    def require_owner(self):
+        # Local edits need authority only for a session participating in a handoff.
+        # Ordinary or unattributed legacy rows do not create an assignment scope.
+        if self.conn.execute('SELECT 1 FROM scope_sessions WHERE session=? UNION ALL '
+                             'SELECT 1 FROM main_handoffs WHERE successor=?',
+                             (self.session,self.session)).fetchone():
+            work_state.owner_scope(self.conn, self.session)
+
     def items(self, origin=None):
-        sql="SELECT items.*, (SELECT created_at FROM item_creation WHERE item=items.id) AS created_at FROM items WHERE session=? AND status='open'"
-        args=[self.session]
+        sql="SELECT items.*, (SELECT created_at FROM item_creation WHERE item=items.id) AS created_at FROM items WHERE status='open' AND "
+        where,args = self.scope()
+        sql += where
         if origin:sql+=' AND origin=?';args.append(origin)
         return [dict(r) for r in self.conn.execute(sql+" ORDER BY CASE origin WHEN 'task' THEN 0 ELSE 1 END,id",args)]
 
@@ -72,22 +93,30 @@ class Store:
         if not text:return
         source=source or hashlib.sha256(text.casefold().encode()).hexdigest()
         # A tombstone prevents imports/replayed snapshots reopening manually closed tasks.
-        self.conn.execute('INSERT OR IGNORE INTO items(session,origin,source,text) VALUES(?,?,?,?)',
-                          (self.session,origin,source,text))
-        self.conn.commit()
+        with work_state.transaction(self.conn):
+            self.require_owner()
+            self.conn.execute('INSERT OR IGNORE INTO items(session,origin,source,text) VALUES(?,?,?,?)',
+                              (self.session,origin,source,text))
 
     def done(self, ids):
-        with self.conn:
-            self.conn.executemany("UPDATE items SET status='done',selected=0,dismissed=1 WHERE session=? AND id=?",
-                                  [(self.session,i) for i in ids])
+        with work_state.transaction(self.conn):
+            self.require_owner()
+            where,args = self.scope()
+            return self.conn.executemany("UPDATE items SET status='done',selected=0,dismissed=1 WHERE "
+                                         +where+' AND id=?', [(*args,i) for i in ids]).rowcount
 
     def toggle(self, item_id):
-        with self.conn:
-            self.conn.execute('UPDATE items SET selected=1-selected WHERE session=? AND id=?',(self.session,item_id))
+        with work_state.transaction(self.conn):
+            self.require_owner()
+            where,args = self.scope()
+            self.conn.execute("UPDATE items SET selected=1-selected WHERE status='open' AND "+where+
+                              ' AND id=?', (*args,item_id))
 
     def clear_selection(self, ids):
-        with self.conn:
-            self.conn.executemany('UPDATE items SET selected=0 WHERE session=? AND id=?',[(self.session,i) for i in ids])
+        with work_state.transaction(self.conn):
+            self.require_owner()
+            where,args = self.scope()
+            self.conn.executemany('UPDATE items SET selected=0 WHERE '+where+' AND id=?',[(*args,i) for i in ids])
 
     def import_md(self, text):
         count=0
@@ -130,15 +159,35 @@ class Store:
                     tasks=event['tasks']
                     if kind=='snapshot':
                         sources=[t['source'] for t in tasks]
-                        for old in self.items('task'):
-                            if old['source'] not in sources:
+                        aliases = dict(self.conn.execute('SELECT item,source FROM native_subjects WHERE session=?', (self.session,)))
+                        for old in self.conn.execute("SELECT * FROM items WHERE session=? AND origin='task' AND status='open'", (self.session,)).fetchall():
+                            if aliases.get(old['id'],old['source']) not in sources:
                                 self.conn.execute("UPDATE items SET status='done',selected=0 WHERE id=?",(old['id'],))
                     for task in tasks:
                         status='done' if task['status'] in ('completed','deleted') else 'open'
-                        old=self.conn.execute('SELECT * FROM items WHERE session=? AND origin=? AND source=?',(self.session,'task',task['source'])).fetchone()
+                        latest = self.conn.execute('SELECT item,version FROM native_subjects WHERE session=? AND source=? '
+                                                   'ORDER BY version DESC LIMIT 1', (self.session,task['source'])).fetchone()
+                        if latest:
+                            old = self.conn.execute('SELECT * FROM items WHERE id=?', (latest['item'],)).fetchone()
+                        else:
+                            old = self.conn.execute("SELECT * FROM items WHERE session=? AND origin='task' AND source=?",
+                                                    (self.session,task['source'])).fetchone()
+                        if (old and old['status']=='done' and task.get('text') and clean(task['text'])!=old['text']
+                                and self.conn.execute('SELECT 1 FROM work_acceptances WHERE item=?',(old['id'],)).fetchone()):
+                            # The native source was reused. Keep the reviewed row (including its exchange
+                            # identity) and route subsequent updates for this source to its new version.
+                            row = self.conn.execute("INSERT INTO items(session,origin,source,text,status) VALUES(?,'task',?,?,?)",
+                                (self.session,'native-revision:'+uuid.uuid4().hex,clean(task['text']),status))
+                            self.conn.execute('INSERT INTO native_subjects VALUES(?,?,?,?)',
+                                (self.session,task['source'],latest['version']+1 if latest else 2,row.lastrowid))
+                            self.conn.execute('UPDATE item_creation SET created_at=? WHERE item=?',(event.get('created_at'),row.lastrowid))
+                            continue
                         if old:
-                            self.conn.execute('UPDATE items SET text=?,status=?,selected=CASE WHEN ?="done" THEN 0 ELSE selected END WHERE id=?',
-                                (clean(task.get('text') or old['text']), 'done' if old['dismissed'] else status,status,old['id']))
+                            text = clean(task.get('text') or old['text'])
+                            if text != old['text']:
+                                self.conn.execute('UPDATE items SET text=? WHERE id=?', (text, old['id']))
+                            self.conn.execute('UPDATE items SET status=?,selected=CASE WHEN ?="done" THEN 0 ELSE selected END WHERE id=?',
+                                ('done' if old['dismissed'] else status,status,old['id']))
                         elif task.get('text'):
                             row=self.conn.execute('INSERT INTO items(session,origin,source,text,status) VALUES(?,?,?,?,?)',(self.session,'task',task['source'],clean(task['text']),status))
                             self.conn.execute('UPDATE item_creation SET created_at=? WHERE item=?',(event.get('created_at'),row.lastrowid))
@@ -160,13 +209,18 @@ def task_events(name, args, output, key):
     return []
 
 
+HANDOFF_RECEIPT = re.compile(r'^(?:READY-[0-9a-f]{24} [^\n]+|RESTORED-[0-9a-f]{24} OK|'
+                             r'H-[0-9a-f]{24} (?:NOTE|SYNTHESIS|QUESTION|ANSWER|RELEASE|CORRECT|'
+                             r'ACCEPT|FINAL|CHECK|PART) [^\n]+)$', re.M)
+
+
 class CodexAdapter:
     def feed(self, row, state, fallback):
         p=row.get('payload',{})
         if row.get('type')=='event_msg' and p.get('type')=='task_complete':
             reply=p.get('last_agent_message','')
             # Transferring a checklist is not evidence that its items were delivered.
-            if re.search(r'^(?:READY-[0-9a-f]{24} [^\n]+|RESTORED-[0-9a-f]{24} OK)$', reply or '', re.M):
+            if HANDOFF_RECEIPT.search(reply or ''):
                 state.pop('request', None)
                 return []
             return [{'kind':'audit','id':'turn:'+str(p.get('turn_id') or fallback),'reply':reply}] if reply else []
@@ -198,7 +252,9 @@ class ClaudeAdapter:
                     state['pending'][b['id']]=[b['name'],b.get('input',{})]
             if msg.get('stop_reason')=='end_turn':
                 reply='\n'.join(b.get('text','') for b in content if b.get('type')=='text')
-                if reply:events.append({'kind':'audit','id':'turn:'+str(msg.get('id') or row.get('uuid') or fallback),'reply':reply})
+                if HANDOFF_RECEIPT.search(reply):
+                    state.pop('request',None)
+                elif reply:events.append({'kind':'audit','id':'turn:'+str(msg.get('id') or row.get('uuid') or fallback),'reply':reply})
         elif row.get('type')=='user':
             for b in content:
                 if b.get('type')!='tool_result':continue

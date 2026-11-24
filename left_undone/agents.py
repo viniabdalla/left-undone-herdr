@@ -7,10 +7,10 @@ import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import dispatch
+from . import dispatch, manual_review, notifications, worker_handoff, work_state
 from .language import decimal, load_language, preference_root, tr
-from .runtime import herdr, resolve_history
-from .ui import configure, put
+from .runtime import Binding, herdr, resolve_history
+from .ui import choose_profile, configure, put, start_delivery_review
 from .ui_layout import Layout, MouseInput, cell_width, fit, wrap_text
 
 
@@ -158,6 +158,13 @@ def agent_info(pane, terminal):
 
 def describe(row, pane, binding, paths, cache, window=None):
     """State and usage {'context','window','total'} of one monitored agent."""
+    if not row['main'] and row.get('launch_binding'):
+        binding = Binding(**json.loads(row['launch_binding']))
+        identity = json.loads(row['worker_identity']) if row.get('worker_identity') else {}
+        if 'session' in identity:
+            binding = Binding(**identity)
+            if pane and (pane.get('agent_session') or {}).get('value') != binding.session:
+                return tr('Session changed'),None
     state = agent_info(pane, row['terminal'])
     if row['main'] and pane and pane.get('agent') and pane['agent'] != binding.kind:
         state = tr('Session changed')
@@ -166,12 +173,13 @@ def describe(row, pane, binding, paths, cache, window=None):
         sid = (pane.get('agent_session') or {}).get('value')
         if sid and (not row['main'] or sid == binding.session):
             try:
-                if sid not in paths:
-                    paths[sid] = resolve_history(binding.kind,binding.account,sid)
+                key=(binding.kind,binding.account,sid)
+                if key not in paths:
+                    paths[key] = resolve_history(binding.kind,binding.account,sid)
                 if binding.kind == 'codex':
-                    context, size, spent = read_usage(paths[sid],cache)
+                    context, size, spent = read_usage(paths[key],cache)
                 else:
-                    context, spent, model = claude_usage(paths[sid],cache,sid)
+                    context, spent, model = claude_usage(paths[key],cache,sid)
                     size = claude_window(context, model, window) if context is not None else None
                 if spent is not None or context is not None:
                     total = {'context':context,'window':size,'total':spent}
@@ -267,21 +275,43 @@ def monitor_lines(rows, width, targets=None):
             text(tr('Delivery')+'  '+delivery)
         text(usage_meter(total),'context')
         text(task,'dim')
+        for label in notifications.labels(row):
+            text(label, 'dim')
+        if row.get('event') is not None:
+            text(row['summary'], 'normal')
+        if row.get('delivery_review'):
+            for line in manual_review.delivery_review_lines(row['delivery_review']):
+                text(line, 'dim')
         verdict = row.get('verdict')
         pending = row.get('attempt') and not verdict
         if verdict:
             label = tr('Done') if verdict == 'done' else tr('Not done')
             text(tr('Main verdict')+' · '+label+' — '+row['reason'], 'heading')
-        elif pending:
+        elif pending and (not row.get('delivery_review') or row['delivery_review'].get('request_state') == 'submitted'):
             message = ('Review request unconfirmed. Check the Main before retrying.'
                        if row['reason'] else 'Waiting for the Main’s verdict.')
             text(tr(message), 'dim')
-        if main_idle and 'dispatch_id' in row:
+        if main_idle and row.get('reviewable'):
             label = tr('[Retry review]') if pending else tr('[Review]')
             for part in wrap_text(label,width):
                 if targets is not None:
-                    targets[len(lines)] = (row['dispatch_id'],row['attempt'])
+                    target = (row['dispatch_id'], row['attempt'])
+                    targets[len(lines)] = (*target, row['review_ref']) if row.get('review_ref') else target
                 lines.append([(0,part,'button')])
+        if main_idle and row.get('handoff_ref'):
+            actions = [('pass-ticket','[Resume ticket handoff]' if row.get('handoff_started') else '[Pass ticket]')]
+            if state in (tr('Closed'),tr('Terminal'),tr('Session changed')) and not row.get('activated'):
+                actions.append(('recover-worker','[Recover absent worker]'))
+            if row.get('cancel_only'):
+                actions = []
+            if row.get('handoff_started') and not row.get('activated'):
+                actions.append(('cancel-worker','[Cancel worker handoff]'))
+            for action,label in actions:
+                for part in wrap_text(tr(label),width):
+                    if targets is not None:
+                        target = (action,row['handoff_ref'])
+                        targets[len(lines)] = (*target,row['passage_id']) if row.get('passage_id') else target
+                    lines.append([(0,part,'button')])
         lines.append([])
     if not jobs:
         text(tr('No dispatched agents yet.'),'dim')
@@ -307,11 +337,53 @@ def palette():
     return styles
 
 
+def worker_controls(conn, job):
+    if not job['current_main']:
+        return
+    ref = work_state.current_ref(conn,job['work_id'])
+    active = work_state.pending_worker_passages(conn,ref)
+    eligible = job['passable'] and job['state'] in ('running','blocked','awaiting_review','stopped','retryable')
+    if not eligible and not active:
+        return
+    # Pre-v7 copies can contain competing previews. Show one for explicit cancellation.
+    pending = active[0] if active else None
+    if pending is None and ref.result_revision is None:
+        pending = conn.execute("""SELECT * FROM worker_passages WHERE work=?
+        AND json_extract(activated,'$.value.attempt')=? AND json_extract(journal,'$.activation') IS NOT 'submitted'
+        ORDER BY rowid DESC LIMIT 1""",(ref.work_id,ref.attempt)).fetchone()
+    if pending and pending['activated']:
+        ref = work_state.decode_work(json.loads(pending['journal']).get('authority_ref',pending['ref']))
+    job.update(handoff_ref=ref,cancel_only=not eligible or len(active)>1,passage_id=pending['launch_id'] if pending else None,
+               handoff_started=bool(pending),activated=bool(pending and pending['activated']))
+
+
+def pass_ticket(win, conn, root, binding, action):
+    verb,ref = action[:2]
+    launch_id = action[2] if len(action)>2 else None
+    if verb=='cancel-worker':
+        worker_handoff.cancel(conn,ref,main=binding,launch_id=launch_id)
+        return tr('Worker handoff cancelled. The original attempt is available.')
+    existing = worker_handoff.lookup(conn,ref)
+    if existing:
+        if launch_id!=existing['launch_id']:
+            raise work_state.StaleWork('Worker passage changed. Refresh the monitor.')
+        data = json.loads(existing['journal'])
+        profile = (data['kind'],data['account'])
+    else:
+        material = worker_handoff.prepare(conn,ref,main=binding.key)
+        profile = choose_profile(win,Binding(**material['source']))
+        if not profile:
+            return ''
+    new = worker_handoff.run(conn,root,ref,main=binding,target_kind=profile[0],target_account=profile[1],
+                             recover_worker=verb=='recover-worker',launch_id=launch_id)
+    return tr('Ticket {0} · attempt {1} active').format(new.item_id,new.attempt)
+
+
 def monitor(win, binding, db):
     configure(win)
     styles = palette()
     dispatch.setup(db.conn)
-    paths, cache = {binding.session:Path(binding.history)}, {}
+    paths, cache = {(binding.kind,binding.account,binding.session):Path(binding.history)}, {}
     first = 0
     refresh = 0
     rows = []
@@ -336,6 +408,7 @@ def monitor(win, binding, db):
                 jobs = [dict(j,main=False) for j in dispatch.records(db.conn,binding.key)]
                 main['label'] = labels.get(main['tab'],main['tab'])
                 for job in jobs:
+                    worker_controls(db.conn,job)
                     job['label'] = labels.get(job['tab']) or f"Dispatch · {job['item']}"
                 rows = [(row,*describe(row,live.get(row['pane']),binding,paths,cache,window)) for row in [main,*jobs]]
                 error = ''
@@ -383,7 +456,7 @@ def monitor(win, binding, db):
         if hint:
             help_text=tr('↑ ↓ Scroll · Esc Close') if len(lines)>room else tr('Esc Close')
             if targets:
-                help_text = tr('Tab Select · Enter Review · ↑ ↓ Scroll · Esc Close')
+                help_text = tr('Tab Select · Enter Open · ↑ ↓ Scroll · Esc Close')
             put(win,h-1,fit(help_text,width),styles['dim'])
         win.refresh()
         try:key=win.get_wch()
@@ -423,16 +496,24 @@ def monitor(win, binding, db):
             except curses.error:pass
         if action:
             selected=action
-            pending=any(not row['main'] and (row['dispatch_id'],row['attempt'])==action
-                        and row['attempt'] and not row['verdict'] for row,_,_ in rows)
+            pending=next((row for row,_,_ in rows if not row['main']
+                          and (row['dispatch_id'],row['attempt'])==action[:2]
+                          and row['attempt'] and not row['verdict']), None)
             if pending and (retry!=action or key==curses.KEY_MOUSE):
                 retry=action
                 notice=tr('Replace the previous request? Enter to retry · Esc to cancel')
                 continue
             retry=None
             try:
-                dispatch.request_verdict(db.conn,binding,preference_root(),*action)
-                notice=''
+                if action[0] in ('pass-ticket','recover-worker','cancel-worker'):
+                    notice=pass_ticket(win,db.conn,preference_root(),binding,action)
+                else:
+                    job = next((row for row,_,_ in rows if not row['main']
+                                and (row['dispatch_id'],row['attempt'],row.get('review_ref')) == action), None)
+                    if not job:
+                        raise work_state.StaleWork(tr('The review changed. Check the task again.'))
+                    start_delivery_review(win,preference_root(),db,binding,job)
+                    notice=''
             except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as exc:
                 notice=str(exc)
             refresh=0

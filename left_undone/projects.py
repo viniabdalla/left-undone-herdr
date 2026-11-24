@@ -79,9 +79,6 @@ class ProjectStore(Store):
             fcntl.flock(lock, fcntl.LOCK_EX)
             yield
 
-    def scope(self):
-        return 'items.session=?', [self.session]
-
     def available_projects(self):
         return [r[0] for r in self.conn.execute('SELECT project FROM project_catalog UNION SELECT project FROM project_sessions ORDER BY project')]
 
@@ -92,25 +89,27 @@ class ProjectStore(Store):
         where,args=self.scope()
         return [dict(r) for r in self.conn.execute('SELECT items.*, '
             '(SELECT created_at FROM item_creation WHERE item=items.id) AS created_at, '
-            "COALESCE((SELECT reason FROM item_closures WHERE item=items.id),'Closed') AS closure_reason "
-            ", (SELECT evidence FROM item_closures WHERE item=items.id) AS closure_evidence FROM items WHERE status='done' AND "+where+' ORDER BY id DESC',args)]
+            'EXISTS(SELECT 1 FROM work_legacy_done WHERE item=items.id) AS legacy_done, '
+            "CASE WHEN EXISTS(SELECT 1 FROM work_acceptances WHERE item=items.id) THEN 'Accepted by Main' "
+            "ELSE COALESCE((SELECT reason FROM item_closures WHERE item=items.id),'Closed') END AS closure_reason, "
+            "COALESCE((SELECT reason FROM work_acceptances WHERE item=items.id ORDER BY rowid DESC LIMIT 1), "
+            "(SELECT evidence FROM item_closures WHERE item=items.id)) AS closure_evidence "
+            "FROM items WHERE status='done' AND "+where+' ORDER BY id DESC',args)]
 
     def note_closure(self,item_id,reason,evidence):
         where,args=self.scope()
         with self.conn:
+            self.conn.execute('BEGIN IMMEDIATE')
+            self.require_owner()
             self.conn.execute('INSERT OR REPLACE INTO item_closures SELECT id,?,? FROM items '
                 "WHERE id=? AND status='done' AND "+where,[reason,evidence,item_id,*args])
-
-    def toggle(self, item_id):
-        with self.conn:
-            self.conn.execute("UPDATE items SET selected=1-selected WHERE session=? AND id=? AND status='open'",
-                              (self.session, item_id))
 
     def import_md(self, text):
         where, args = self.scope()
         count = 0
         with self.conn:
             self.conn.execute('BEGIN IMMEDIATE')
+            self.require_owner()
             known = {row[0].casefold() for row in self.conn.execute(
                 "SELECT text FROM items WHERE origin IN ('task','import') AND " + where, args)}
             for line in text.splitlines():
